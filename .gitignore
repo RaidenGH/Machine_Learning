@@ -1,0 +1,45 @@
+# ---- Datasets (large, third-party) ----
+mangosteen/
+rambutan/
+250605/
+250610_table/
+250611_rain/
+250612/
+
+# ---- Prepared / generated datasets ----
+prepared/
+prepared_*/
+prepared_*/
+
+# ---- Training outputs & weights ----
+results/
+runs/
+*.pt
+*.pth
+*.ckpt
+*.onnx
+*.engine
+*.torchscript
+
+# ---- Logs ----
+*.log
+
+# ---- Caches ----
+*.cache
+__pycache__/
+*.pyc
+*.pyo
+
+# ---- Python envs ----
+.venv/
+venv/
+env/
+
+# ---- OS / editor ----
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# ---- Freebuff metadata ----
+.freebuff/

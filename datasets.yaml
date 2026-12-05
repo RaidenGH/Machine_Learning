@@ -1,0 +1,38 @@
+# Which datasets to train on. Adding a fruit = put its files in place + add an
+# entry below.
+#
+# root    : dataset folder, relative to this file (or absolute).
+# layout  : lychee_raw = <date>/detection/raw/full/{images,labels}
+#           yolo       = any folder named 'images' with a sibling 'labels'
+# labels  : dataset class id -> label. 'unripe' / 'semi-ripe' / 'ripe' are the
+#           ripeness levels we grade; any other value (e.g. a disease) is used
+#           verbatim. IDs are NOT the same across datasets - run
+#           01_audit.py --preview and look at preview_<fruit>_id<id>.jpg.
+# split   : auto = re-split the photos ourselves (by scene, no leakage)
+#           keep = trust the dataset's own train/valid/test folders
+# group   : what counts as one scene when split: auto is used -
+#           none (per image) / folder (folder holding images/) / date (<date> folder)
+# model   : which trained model this fruit belongs to. One model per value;
+#           02_prepare.py --model <name> builds that model's dataset.
+fruits:
+  lychee:
+    root: .
+    layout: lychee_raw
+    labels: {0: unripe, 1: semi-ripe, 2: ripe}
+    split: auto
+    group: none          # 'date' + --split date gives the honest held-out-day test
+    model: ripeness
+
+  mangosteen:
+    root: mangosteen
+    layout: yolo
+    labels: {0: ripe, 1: unripe}
+    split: keep          # its train/valid/test are already leak-free
+    model: ripeness
+
+  rambutan:
+    root: rambutan
+    layout: yolo
+    labels: {0: anthracnose, 1: fruit-rot, 2: powdery-mildew}
+    split: keep
+    model: rambutan-disease
