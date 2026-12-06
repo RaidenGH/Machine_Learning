@@ -16,9 +16,12 @@ You need CUDA available (a 6 GB GPU is enough with the low-memory settings below
 | --- | --- | --- |
 | `prepared/detection` | lychee + mangosteen, 5 classes | ripeness + fruit |
 | `prepared/classification` | lychee + mangosteen crops | 5 class folders |
-| `prepared_rambutan/detection` | rambutan, disease labels | 3 diseases |
+| `prepared_rambutan_detect/detection` | rambutan + rambutan-peel, 2 classes | rambutan, rambutan-peel |
+| `prepared_rambutan_detect/classification` | rambutan + rambutan-peel crops | 2 class folders |
+| `prepared_lychee/*` | lychee only (build with recipe 1) | 3 ripeness classes |
+| `prepared_fruit_id/*` | lychee + mangosteen + rambutan crops | 3 fruit classes (build via merge) |
 
-`prepared/` is the **multi-fruit** set. To reproduce the original 3-class lychee results you must build a lychee-only set first (recipe 1).
+`prepared/` is the **multi-fruit** set (lychee + mangosteen). Rambutan is its own model (`rambutan-detect`) and its own identity class for the fruit-id classifier.
 
 ## Recipes
 
@@ -47,20 +50,30 @@ python 03_train_detect.py --data prepared/detection/data.yaml --epochs 40 --batc
 
 This is the run that previously stopped with `Insufficient memory` at batch 16 / 640 px.
 
-### 4. Rambutan disease detector (3 classes) — low memory
+### 4. Rambutan detector (2 classes: rambutan + rambutan-peel) — low memory
 
 ```bash
-python 03_train_detect.py --data prepared_rambutan/detection/data.yaml --epochs 40 --batch 8 --imgsz 512 --name rambutan_disease
+python 03_train_detect.py --data prepared_rambutan_detect/detection/data.yaml --epochs 40 --batch 8 --imgsz 512 --name rambutan_detect
 ```
 
-Prepared but never trained; there is no baseline result yet.
+Prepared from the merged `rambutan_detect/` dataset (original 18 images + 627-image "Rambutan Detection" set split 80/10/10). No baseline result yet.
+
+### 5. Fruit-identity classifier (lychee / mangosteen / rambutan)
+
+```bash
+python merge_to_fruit_id.py --src prepared/classification prepared_rambutan_detect/classification --out prepared_fruit_id --max-per-class 1500
+python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/fruit_id
+```
+
+Note: rambutan crops come from `prepared_rambutan_detect/classification`, so they include both rambutan and rambutan-peel boxes (both treated as the `rambutan` fruit class via the `rambutan_detect=rambutan` alias).
 
 ### Rebuild everything from raw images
 
 ```bash
 python 01_audit.py --preview
 python 02_prepare.py --model ripeness
-python 02_prepare.py --model rambutan-disease --out prepared_rambutan --no-crops
+python 02_prepare.py --model rambutan-detect --out prepared_rambutan_detect
+python merge_to_fruit_id.py --src prepared/classification prepared_rambutan_detect/classification --out prepared_fruit_id --max-per-class 1500
 ```
 
 ## Low-memory settings

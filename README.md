@@ -1,11 +1,11 @@
 # Multi-fruit Detection and Grading (lychee / mangosteen / rambutan)
 
-One pipeline, three fruits, two trained models:
+One pipeline, three fruits, three models:
 
 | model | classes | fruit |
 |---|---|---|
 | `ripeness` | 5 | lychee unripe / semi-ripe / ripe + mangosteen unripe / ripe |
-| `rambutan-disease` | 3 | anthracnose / fruit-rot / powdery-mildew |
+| `rambutan-detect` | 2 | rambutan / rambutan-peel |
 
 Every dataset is declared in **`datasets.yaml`**; nothing is hardcoded to one
 fruit and the class list is generated from the config.
@@ -14,12 +14,14 @@ fruit and the class list is generated from the config.
 ```
 250605/ 250610_table/ 250611_rain/ 250612/   # lychee: <date>/detection/raw/full/{images,labels}
 mangosteen/{train,valid,test}/{images,labels}  # 12,217 images, 2 ripeness classes
-rambutan/{train,valid,test}/{images,labels}    # 23,573 images, 3 disease classes
+rambutan_detect/{train,valid,test}/{images,labels}  # 647 images, 2 classes (rambutan / rambutan-peel)
+Rambutan Detection/{train}/images              # 627-image Roboflow export (source for the merge)
 ```
 Image and label files share a name (`mangosteen_00042_01.jpg` +
 `mangosteen_00042_01.txt`); the trailing number is the copy index, so all
 copies of one source photo stay grouped. Lychee images come from the public
-RGB-D dataset by Zhang et al. (2025) - cite it in the report.
+RGB-D dataset by Zhang et al. (2025) - cite it in the report. The rambutan
+set is merged from two Roboflow exports (20 + 627 images) into `rambutan_detect/`.
 
 ## Run
 ```
@@ -27,10 +29,10 @@ pip install -r requirements.txt
 
 python 01_audit.py --preview            # counts + preview_<fruit>_id<id>.jpg
 python 02_prepare.py --model ripeness   # -> prepared/ (detection set + crops)
-python 02_prepare.py --model rambutan-disease --out prepared_rambutan --no-crops
+python 02_prepare.py --model rambutan-detect --out prepared_rambutan_detect
 
 python 03_train_detect.py --data prepared/detection/data.yaml --epochs 40 --name fruits_ripeness
-python 03_train_detect.py --data prepared_rambutan/detection/data.yaml --epochs 40 --name rambutan_disease
+python 03_train_detect.py --data prepared_rambutan_detect/detection/data.yaml --epochs 40 --name rambutan_detect
 python 04_train_classify.py --data prepared/classification --epochs 20
 
 python 05_predict.py --mode classify --image crop.jpg
@@ -39,6 +41,14 @@ python 05_predict.py --mode detect --image tree.jpg --weights results/fruits_rip
 `02_prepare.py` never mixes copies of one photo across splits, and augmentation
 happens during training instead of on disk. It prints the total number of
 cropped fruit samples = your dataset size.
+
+For a fruit-identity classifier (lychee / mangosteen / rambutan), merge the
+prepared crop folders first:
+```
+python merge_to_fruit_id.py --src prepared/classification prepared_rambutan_detect/classification \
+  --out prepared_fruit_id --max-per-class 1500
+python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/fruit_id
+```
 
 **Weight initialisation.** Detection starts from the COCO-pretrained
 `yolov8n.pt` (fast convergence). Add `--model yolov8n.yaml` to
@@ -69,6 +79,6 @@ datasets this size. Same story for `models.MobileNet_V2_Weights` in
 
 ## Notes
 - Outputs: `results/audit.csv`, `results/classifier/{confusion_matrix.png,
-  training_curves.png,test_report.txt,best.pt}`, and per-run
-  `results/<name>/{weights/best.pt,test_metrics.json}`.
+  training_curves.png,test_report.txt,best.pt}`, `results/rambutan_detect/...`,
+  and per-run `results/<name>/{weights/best.pt,test_metrics.json}`.
 - Add your own labelled photos to any of the folders to extend the dataset.

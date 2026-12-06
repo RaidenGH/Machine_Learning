@@ -30,9 +30,9 @@ fruits:
     split: keep          # its train/valid/test are already leak-free
     model: ripeness
 
-  rambutan:
-    root: rambutan
+  rambutan_detect:
+    root: rambutan_detect
     layout: yolo
-    labels: {0: anthracnose, 1: fruit-rot, 2: powdery-mildew}
+    labels: {0: rambutan, 1: rambutan-peel}
     split: keep
-    model: rambutan-disease
+    model: rambutan-detect
