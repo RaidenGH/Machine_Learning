@@ -56,7 +56,9 @@ This is the run that previously stopped with `Insufficient memory` at batch 16 /
 python 03_train_detect.py --data prepared_rambutan_detect/detection/data.yaml --epochs 40 --batch 8 --imgsz 512 --name rambutan_detect
 ```
 
-Prepared from the merged `rambutan_detect/` dataset (original 18 images + 627-image "Rambutan Detection" set split 80/10/10). No baseline result yet.
+Prepared from the merged `rambutan_detect/` dataset (original 18 images + 627-image "Rambutan Detection" set split 80/10/10).
+
+Recorded result: mAP50 0.902, mAP50-95 0.854 (test; P 0.946, R 0.861).
 
 ### 5. Fruit-identity classifier (lychee / mangosteen / rambutan)
 
@@ -66,6 +68,8 @@ python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/f
 ```
 
 Note: rambutan crops come from `prepared_rambutan_detect/classification`, so they include both rambutan and rambutan-peel boxes (both treated as the `rambutan` fruit class via the `rambutan_detect=rambutan` alias).
+
+Recorded result: test accuracy 1.000, macro F1 1.000 (lychee 400, mangosteen 400, rambutan 83 crops).
 
 ### Rebuild everything from raw images
 

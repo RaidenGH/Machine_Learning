@@ -1,5 +1,20 @@
 # Multi-fruit Detection and Grading (lychee / mangosteen / rambutan)
 
+**What this is for.** This project grades tropical fruit (lychee, mangosteen,
+rambutan) for ripeness and identity using computer vision. It detects fruit in
+field photos, crops each fruit, and classifies its ripeness (and, for rambutan,
+distinguishes whole fruit from peel). The goal is a reusable, configuration-
+driven pipeline that can absorb new fruits without rewriting code.
+
+**What we did.** We built one pipeline (`datasets.yaml` + 7 scripts) that audits,
+prepares (leakage-free, scene-aware splits), trains YOLOv8n detectors and a
+MobileNetV2 classifier, and reports standard metrics. Concrete results:
+- Lychee ripeness detector: mAP50 0.906 (test).
+- Lychee ripeness classifier: 85.3% accuracy (macro F1 0.859).
+- Rambutan detector: mAP50 0.902 (test).
+- Fruit-identity classifier (lychee/mangosteen/rambutan): 100.0% accuracy.
+- Multi-fruit and mangosteen-only detectors are in progress/partial.
+
 One pipeline, three fruits, three models:
 
 | model | classes | fruit |

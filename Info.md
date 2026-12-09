@@ -20,8 +20,8 @@ heterogeneous fruit datasets, performs leakage-free scene-aware splitting, train
 multi-class YOLOv8 detectors and a MobileNetV2 grader/identity classifier, and
 reports detection and classification metrics, demonstrated on lychee ripeness
 detection (mAP50 0.906), lychee ripeness classification (85.3% accuracy), a
-completed rambutan detector (mAP50 0.902), and prepared mangosteen/multi-fruit
-sets.
+completed rambutan detector (mAP50 0.902), a fruit-identity classifier
+(100.0% accuracy on 883 crops), and prepared mangosteen/multi-fruit sets.
 
 ---
 
@@ -446,7 +446,8 @@ the exact numbers.
    auto-contrast) and 3× augmentation; results may not transfer to raw field
    imagery. Mangosteen/rambutan splits are inherited, not re-derived.
 7. **Class imbalance**, especially rambutan (rambutan 629 vs. rambutan-peel 282).
-8. **Classifier trained on lychee crops only**; not validated cross-fruit.
+8. **Ripeness classifier trained on lychee crops only**; not validated cross-fruit.
+   (The fruit-identity classifier is cross-fruit and reached 100.0% on 883 crops.)
 9. **Random split for lychee**, not a held-out day (`--split date`), so temporal
    generalization is unmeasured.
 10. **No comparison baselines** (e.g. YOLOv8s/m, EfficientNet) and no ablation of
@@ -469,7 +470,7 @@ the exact numbers.
 ## 11. Suggested manuscript outline
 
 1. **Abstract** — problem, pipeline, datasets, key numbers (mAP50 0.906 detection;
-   85.3% classification; rambutan detector mAP50 0.902).
+   85.3% classification; rambutan detector mAP50 0.902; fruit-identity 100.0%).
 2. **Introduction** — post-harvest grading need for lychee/mangosteen/rambutan;
    limitations of per-fruit bespoke models.
 3. **Related Work** — YOLO family for fruit detection; transfer learning for
@@ -484,9 +485,9 @@ the exact numbers.
 6. **Discussion** — semi-ripe ambiguity; crop-based vs detection-based grading;
    memory constraints of edge GPUs; dataset bias.
 7. **Limitations** (Section 10).
-8. **Conclusion & Future Work** — complete multi-fruit detector, train fruit-id
-   classifier, day-held-out evaluation, multi-seed variance, edge deployment
-   benchmarks.
+8. **Conclusion & Future Work** — complete multi-fruit detector (in progress),
+   day-held-out evaluation, multi-seed variance, edge deployment benchmarks.
+   (Fruit-identity classifier completed: 100.0% accuracy on 883 crops.)
 9. **Data Availability & Ethics** — see Section 12.
 
 ---
