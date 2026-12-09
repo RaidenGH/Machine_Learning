@@ -1,9 +1,9 @@
 """Step 2 - Build clean train/val/test sets for every fruit in datasets.yaml.
 
-Only ORIGINAL photos are used (the released lychee split mixes in augmented
-copies of the same image, which leaks between train and test). Splitting happens
-per scene - see 'group' in datasets.yaml - and augmentation is applied on the
-fly during training, so nothing leaks.
+Only ORIGINAL photos are used (some released splits mix in augmented copies of
+the same image, which leaks between train and test). Splitting happens per scene
+- see 'group' in datasets.yaml - and augmentation is applied on the fly during
+training, so nothing leaks.
 
 Creates:
   <out>/detection/{images,labels}/{train,val,test} + data.yaml   (for YOLO)
@@ -12,7 +12,7 @@ Creates:
 Usage:
   python 02_prepare.py
   python 02_prepare.py --split date --test-date 250612
-  python 02_prepare.py --fruit lychee --fruit mangosteen
+  python 02_prepare.py --model avocado-detect
 """
 import argparse
 import json
@@ -77,7 +77,6 @@ def main():
                     help="only the fruits assigned to this model in datasets.yaml")
     ap.add_argument("--no-crops", action="store_true",
                     help="skip the classification crops (detection-only dataset)")
-    ap.add_argument("--data-root", default=None, help="override the lychee folder")
     ap.add_argument("--out", default="prepared", help="output dir (default: prepared)")
     ap.add_argument("--split", choices=["random", "date"], default="random",
                     help="'date' holds out one whole day as the test set (harder, more honest)")
@@ -89,16 +88,12 @@ def main():
     fruits = select_fruits(load_fruits(args.config), args.model)
     if args.model:
         print(f"model '{args.model}': {list(fruits)}")
-    if args.data_root:
-        if "lychee" not in fruits:
-            raise SystemExit("--data-root only applies to the lychee dataset.")
-        fruits["lychee"]["root"] = Path(args.data_root)
     wanted = args.fruit or list(fruits)
     unknown = [f for f in wanted if f not in fruits]
     if unknown:
         raise SystemExit(f"Not in {args.config}: {unknown}. Known: {list(fruits)}")
-    # only the classes of the fruits actually being written, so --fruit lychee
-    # does not leave empty mangosteen classes in data.yaml
+    # only the classes of the fruits actually being written, so selecting one
+    # fruit does not leave the other fruits' classes (empty) in data.yaml
     names = class_names({f: fruits[f] for f in fruits if f in wanted})
 
     out = Path(args.out)

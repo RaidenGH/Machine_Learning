@@ -1,4 +1,4 @@
-"""Step 3 (classification) - MobileNetV2 transfer learning on cropped lychees.
+"""Step 3 (classification) - MobileNetV2 transfer learning on cropped fruit.
 
 Classes: unripe / semi-ripe / ripe (see common.py).
 

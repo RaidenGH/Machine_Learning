@@ -15,13 +15,18 @@
 # model   : which trained model this fruit belongs to. One model per value;
 #           02_prepare.py --model <name> builds that model's dataset.
 fruits:
-  lychee:
-    root: .
-    layout: lychee_raw
-    labels: {0: unripe, 1: semi-ripe, 2: ripe}
-    split: auto
-    group: none          # 'date' + --split date gives the honest held-out-day test
-    model: ripeness
+  # RETIRED - lychee is not part of the project's fruit set any more (avocado
+  # replaced it).  The entry is kept here, disabled, so the 605 raw photos in the
+  # 2506xx/ date folders, prepared_lychee/ and results/lychee_* stay usable: copy
+  # this block back to the active list to build and train on it again.
+  #
+  # lychee:
+  #   root: .
+  #   layout: lychee_raw
+  #   labels: {0: unripe, 1: semi-ripe, 2: ripe}
+  #   split: auto
+  #   group: none        # 'date' + --split date gives the honest held-out-day test
+  #   model: ripeness
 
   mangosteen:
     root: mangosteen
@@ -36,3 +41,11 @@ fruits:
     labels: {0: rambutan, 1: rambutan-peel}
     split: keep
     model: rambutan-detect
+
+  avocado:
+    root: avocado
+    layout: yolo
+    labels: {0: anthracnose, 1: cercospora-spot, 2: healthy, 3: stem-end-rot, 4: sunblotch}
+    split: keep
+    group: folder
+    model: avocado-detect

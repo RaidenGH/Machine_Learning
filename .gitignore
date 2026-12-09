@@ -3,6 +3,7 @@ mangosteen/
 rambutan/
 Rambutan Detection/
 rambutan_detect/
+avocado/
 250605/
 250610_table/
 250611_rain/
@@ -10,7 +11,6 @@ rambutan_detect/
 
 # ---- Prepared / generated datasets ----
 prepared/
-prepared_*/
 prepared_*/
 
 # ---- Training outputs & weights ----

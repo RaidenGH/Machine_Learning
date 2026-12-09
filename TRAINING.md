@@ -14,70 +14,78 @@ You need CUDA available (a 6 GB GPU is enough with the low-memory settings below
 
 | Prepared set | Contents | Classes |
 | --- | --- | --- |
-| `prepared/detection` | lychee + mangosteen, 5 classes | ripeness + fruit |
-| `prepared/classification` | lychee + mangosteen crops | 5 class folders |
+| `prepared_avocado/detection` | avocado diseases, 5 classes | anthracnose, cercospora-spot, healthy, stem-end-rot, sunblotch |
+| `prepared_avocado/classification` | avocado disease crops | 5 class folders |
+| `prepared_mangosteen/*` | mangosteen ripe / unripe | 2 classes |
 | `prepared_rambutan_detect/detection` | rambutan + rambutan-peel, 2 classes | rambutan, rambutan-peel |
 | `prepared_rambutan_detect/classification` | rambutan + rambutan-peel crops | 2 class folders |
-| `prepared_lychee/*` | lychee only (build with recipe 1) | 3 ripeness classes |
-| `prepared_fruit_id/*` | lychee + mangosteen + rambutan crops | 3 fruit classes (build via merge) |
+| `prepared_fruit_id/*` | fruit-identity crops | 3 fruit classes (build via merge) |
 
-`prepared/` is the **multi-fruit** set (lychee + mangosteen). Rambutan is its own model (`rambutan-detect`) and its own identity class for the fruit-id classifier.
+Each fruit is its own model (`ripeness`, `rambutan-detect`, `avocado-detect`), chosen by the
+`model:` field in `datasets.yaml`.
 
 ## Recipes
 
-### 1. Lychee ripeness detector (3 classes, YOLOv8n)
+### 1. Avocado disease detector (5 classes, YOLOv8n) — low memory
 
 ```bash
-python 02_prepare.py --model ripeness --fruit lychee --out prepared_lychee
-python 03_train_detect.py --data prepared_lychee/detection/data.yaml --epochs 80 --name lychee_yolov8n
+python 02_prepare.py --model avocado-detect --out prepared_avocado
+python 03_train_detect.py --data prepared_avocado/detection/data.yaml --epochs 40 --batch 8 --imgsz 512 --name avocado_detect
 ```
 
-Recorded result: mAP50 0.906, mAP50-95 0.753 (current run; prior run 0.909 / 0.757).
+Drop to `--batch 4` if the run stops with `Insufficient memory`. There is no final test result yet;
+the run currently in `results/avocado_detect/` is the one to report once it reaches 40/40.
 
-### 2. Lychee ripeness classifier (MobileNetV2)
+### 2. Rambutan detector (2 classes: rambutan + rambutan-peel)
 
 ```bash
-python 04_train_classify.py --data prepared_lychee/classification --epochs 10 --out results/classifier
+python 02_prepare.py --model rambutan-detect --out prepared_rambutan_detect
+python 03_train_detect.py --data prepared_rambutan_detect/detection/data.yaml --epochs 40 --batch 16 --imgsz 640 --name rambutan_detect
 ```
 
-Recorded result: test accuracy 0.853, macro F1 0.859. Input size is fixed at 224, so there is no `--imgsz` flag.
+Prepared from the merged `rambutan_detect/` dataset (original 20 images + 627-image "Rambutan
+Detection" set). Recorded result: **mAP50 0.9024, mAP50-95 0.8542** (test; P 0.946, R 0.861).
 
-### 3. Multi-fruit ripeness detector (5 classes) — low memory
+### 3. Mangosteen ripeness detector (2 classes) — low memory
 
 ```bash
-python 03_train_detect.py --data prepared/detection/data.yaml --epochs 40 --batch 4 --imgsz 512 --name fruits_ripeness
+python 02_prepare.py --model ripeness --fruit mangosteen --out prepared_mangosteen
+python 03_train_detect.py --data prepared_mangosteen/detection/data.yaml --epochs 40 --batch 4 --imgsz 512 --name mangosteen_yolov8n
 ```
 
-This is the run that previously stopped with `Insufficient memory` at batch 16 / 640 px.
+The run in `results/mangosteen_yolov8n/` was stopped at epoch 26/40, so it has **no final test
+pass**; its `test_metrics.json` was written by an older, different checkpoint and must not be
+quoted. Re-run to completion before reporting mangosteen numbers.
 
-### 4. Rambutan detector (2 classes: rambutan + rambutan-peel) — low memory
+### 4. Disease / ripeness classifier (MobileNetV2)
 
 ```bash
-python 03_train_detect.py --data prepared_rambutan_detect/detection/data.yaml --epochs 40 --batch 8 --imgsz 512 --name rambutan_detect
+python 04_train_classify.py --data prepared_avocado/classification --epochs 10 --out results/avocado_cls
+python 04_train_classify.py --data prepared_mangosteen/classification --epochs 10 --out results/mangosteen_cls
 ```
 
-Prepared from the merged `rambutan_detect/` dataset (original 18 images + 627-image "Rambutan Detection" set split 80/10/10).
+Input size is fixed at 224, so there is no `--imgsz` flag. Use one `--out` per dataset so the
+reports do not overwrite each other.
 
-Recorded result: mAP50 0.902, mAP50-95 0.854 (test; P 0.946, R 0.861).
-
-### 5. Fruit-identity classifier (lychee / mangosteen / rambutan)
+### 5. Fruit-identity classifier (which fruit is in the photo)
 
 ```bash
-python merge_to_fruit_id.py --src prepared/classification prepared_rambutan_detect/classification --out prepared_fruit_id --max-per-class 1500
+python merge_to_fruit_id.py --src prepared_mangosteen/classification prepared_rambutan_detect/classification --out prepared_fruit_id --max-per-class 1500
 python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/fruit_id
 ```
 
-Note: rambutan crops come from `prepared_rambutan_detect/classification`, so they include both rambutan and rambutan-peel boxes (both treated as the `rambutan` fruit class via the `rambutan_detect=rambutan` alias).
-
-Recorded result: test accuracy 1.000, macro F1 1.000 (lychee 400, mangosteen 400, rambutan 83 crops).
+Note: rambutan crops come from `prepared_rambutan_detect/classification`, so they include both
+rambutan and rambutan-peel boxes (both treated as the `rambutan` fruit class via the
+`rambutan_detect=rambutan` alias).
 
 ### Rebuild everything from raw images
 
 ```bash
 python 01_audit.py --preview
-python 02_prepare.py --model ripeness
+python 02_prepare.py --model avocado-detect --out prepared_avocado
 python 02_prepare.py --model rambutan-detect --out prepared_rambutan_detect
-python merge_to_fruit_id.py --src prepared/classification prepared_rambutan_detect/classification --out prepared_fruit_id --max-per-class 1500
+python 02_prepare.py --model ripeness --fruit mangosteen --out prepared_mangosteen
+python merge_to_fruit_id.py --src prepared_mangosteen/classification prepared_rambutan_detect/classification --out prepared_fruit_id --max-per-class 1500
 ```
 
 ## Low-memory settings
@@ -86,7 +94,7 @@ The GPU has 6 GB. Detection is the bottleneck; reduce in this order until the ru
 
 | Setting | Try |
 | --- | --- |
-| `--batch` | `16` (only for 1 fruit / 3 classes) → `8` → `4` → `2` |
+| `--batch` | `16` (only for the 2-class rambutan set) → `8` → `4` → `2` |
 | `--imgsz` | `640` → `512` → `416` |
 | `--workers` | `0` on Windows to avoid DataLoader hangs |
 
@@ -101,9 +109,12 @@ The classifier is lighter: `--batch 32` usually fits, drop to `16` if not.
 ## Rules of thumb
 
 - **Always use a new `--name`.** Runs are saved with `exist_ok=True`, so reusing a name overwrites that folder.
-- Training stops safely with Ctrl+C, but the scripts do not expose `--resume`; restarting starts a fresh run.
+- `Ctrl+C` stops safely, and `--resume` continues from `results/<name>/weights/last.pt` (the flag exists; it is not just `--name` reuse).
 - `--fraction 0.1` gives a fast smoke test before committing to a full run.
-- Report only completed runs. The 5-class run is still in progress; do not quote its partial metrics as final.
+- Report only completed runs. A run that was interrupted has `results.csv` rows but no trustworthy
+  `test_metrics.json`; check the last epoch number first.
+- The avocado `stem-end-rot` class has only 21 boxes in train and none in test, so it cannot be
+  evaluated on the test split; say so in the report.
 
 ## After training
 
@@ -114,6 +125,9 @@ python 05_predict.py --mode classify --image path/to/image.jpg
 
 ## Known environment caveats
 
-- The logged runs used torch 2.14.1+cu130 / ultralytics 8.4.210; the current environment may differ. Expect close but not bit-identical numbers — state the versions actually used in the paper.
-- Mapping names are `<fruit>_<class>` in `data.yaml`, so a 5-class prepared set always differs from a 3-class one; rebuild with `--fruit` when you need the narrow set.
-- Recursive shell searches over the dataset folders are slow (~35k images); restrict greps to config and script files.
+- Earlier runs used torch 2.14.1+cu130 / ultralytics 8.4.210; the current environment is newer.
+  Expect close but not bit-identical numbers — state the versions actually used in the paper.
+- Mapping names are `<fruit>_<class>` in `data.yaml`, so a 5-class prepared set always differs from
+  a 2-class one; rebuild with `--fruit` when you need the narrow set.
+- Recursive shell searches over the dataset folders are slow (~20k images); restrict greps to config
+  and script files.

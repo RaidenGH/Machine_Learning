@@ -1,15 +1,15 @@
 """Turn your existing crop folders into a FRUIT-IDENTITY dataset
-(photo of a fruit -> 'lychee' / 'mangosteen' / 'rambutan').
+(photo of a fruit -> 'mangosteen' / 'rambutan' / 'avocado').
 
-It reads class folders such as lychee_ripe, lychee_semi-ripe, mangosteen_unripe,
-rambutan_anthracnose ... and merges them by the part BEFORE the first underscore,
+It reads class folders such as mangosteen_unripe, rambutan_detect_rambutan,
+avocado_anthracnose ... and merges them by the part BEFORE the first underscore,
 so every ripeness / disease level becomes ONE fruit class. Your existing
 train/val/test splits are kept, so nothing leaks between splits.
 
 Usage (Windows, one line):
   python merge_to_fruit_id.py --src prepared/classification prepared_rambutan/classification --out prepared_fruit_id --max-per-class 1500
 
-Optional: --own-photos my_photos   (my_photos/lychee, my_photos/mangosteen, my_photos/rambutan)
+Optional: --own-photos my_photos   (my_photos/mangosteen, my_photos/rambutan, my_photos/avocado)
   -> copied to prepared_fruit_id/test_own, never used for training.
 Then train:
   python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/fruit_id

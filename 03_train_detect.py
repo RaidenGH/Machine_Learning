@@ -1,4 +1,4 @@
-"""Step 3 (detection) - Train YOLOv8n to find lychees AND grade their ripeness.
+"""Step 3 (detection) - Train YOLOv8n to find fruit AND grade its state.
 
 Usage:
   python 03_train_detect.py --data prepared/detection/data.yaml --epochs 80
@@ -23,7 +23,7 @@ def main():
     ap.add_argument("--workers", type=int, default=0 if os.name == "nt" else 8)
     ap.add_argument("--fraction", type=float, default=1.0,
                     help="train on this fraction of the images (quick experiments)")
-    ap.add_argument("--name", default="lychee_yolov8n")
+    ap.add_argument("--name", default="fruit_detect")
     ap.add_argument("--resume", action="store_true",
                     help="resume training from results/<name>/weights/last.pt")
     args = ap.parse_args()

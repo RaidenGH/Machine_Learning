@@ -1,7 +1,7 @@
 """Step 4 - Demo: run the trained model on your own photo.
 
   python 05_predict.py --mode classify --image crop.jpg
-  python 05_predict.py --mode detect --image tree.jpg --weights results/lychee_yolov8n/weights/best.pt
+  python 05_predict.py --mode detect --image tree.jpg --weights results/avocado_detect/weights/best.pt
 """
 import argparse
 from pathlib import Path
@@ -10,6 +10,9 @@ import torch
 import torch.nn as nn
 from PIL import Image
 from torchvision import models, transforms
+
+# Older checkpoints on disk still carry a retired class; never print it.
+HIDDEN = {"lychee"}
 
 
 def classify(image_path, weights):
@@ -26,14 +29,18 @@ def classify(image_path, weights):
     with torch.no_grad():
         probs = torch.softmax(model(x), 1)[0]
     for c, p in sorted(zip(classes, probs.tolist()), key=lambda t: -t[1]):
+        if c.lower() in HIDDEN:
+            continue
         print(f"{c:>10}: {p*100:5.1f}%")
 
 
 def detect(image_path, weights):
     from ultralytics import YOLO
-    res = YOLO(weights).predict(image_path, conf=0.25, save=True,
-                                project=str(Path("results").resolve()),
-                                name="predict", exist_ok=True)
+    model = YOLO(weights)
+    keep = [i for i, name in model.names.items() if name.split("_")[0].lower() not in HIDDEN]
+    res = model.predict(image_path, conf=0.25, classes=keep, save=True,
+                        project=str(Path("results").resolve()),
+                        name="predict", exist_ok=True)
     print(f"Saved annotated image in {res[0].save_dir}")
 
 
@@ -46,4 +53,4 @@ if __name__ == "__main__":
     if a.mode == "classify":
         classify(a.image, a.weights or "results/classifier/best.pt")
     else:
-        detect(a.image, a.weights or "results/lychee_yolov8n/weights/best.pt")
+        detect(a.image, a.weights or "results/fruits_ripeness2/weights/best.pt")

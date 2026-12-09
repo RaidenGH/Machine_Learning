@@ -1,4 +1,4 @@
-"""Shared helpers for the multi-fruit ripeness project (lychee / mangosteen / rambutan).
+"""Shared helpers for the multi-fruit project (mangosteen / rambutan / avocado).
 
 Every dataset is described in datasets.yaml. Each dataset's own class ids are
 mapped to canonical classes of the form "<fruit>_<ripeness>" - e.g.
