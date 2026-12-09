@@ -14,7 +14,8 @@ MobileNetV2 classifier, and reports standard metrics. Current status:
 |---|---|---|---|
 | `rambutan-detect` | 2 | complete, 40 epochs | mAP50 **0.9024**, mAP50-95 0.8542 |
 | `ripeness` (mangosteen) | 2 | stopped at epoch 26/40 | no final test pass yet |
-| `avocado-detect` | 5 | training | — |
+| `avocado-detect` | 5 | complete, 40 epochs | mAP50 **0.7913**, mAP50-95 0.5359 |
+| fruit identity | 3 | complete, 10 epochs | 99.4% accuracy (test) |
 
 One pipeline, three fruits:
 
@@ -65,19 +66,19 @@ For a fruit-identity classifier (which fruit is in the photo), merge the prepare
 crop folders first:
 ```
 python merge_to_fruit_id.py --src prepared_mangosteen/classification prepared_rambutan_detect/classification \
-  --out prepared_fruit_id --max-per-class 1500
+  prepared_avocado/classification --out prepared_fruit_id --max-per-class 1500
 python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/fruit_id
 ```
-Older checkpoints trained before the fruit set changed still contain a retired
-class. It is never shown: `06_gui.py` and `05_predict.py` drop it from the output.
+Older checkpoints trained before the fruit set changed (the multi-fruit detector
+`results/fruits_ripeness2/`) still contain a retired lychee class. It is never
+shown: `06_gui.py` and `05_predict.py` drop it from the output.
 
 ## Desktop demo
 ```
 python 06_gui.py
 ```
 A window opens: **Open image…** → **Analyze**. Pick a mode (Auto, Mangosteen
-ripeness, Rambutan only, and Avocado once
-`results/avocado_detect/weights/best.pt` exists) and a confidence threshold. In
+ripeness, Rambutan only, Avocado disease) and a confidence threshold. In
 Auto mode the identity classifier decides which fruit is in the photo, then only
 the matching detector runs, so one fruit model never labels another fruit.
 

@@ -19,8 +19,8 @@ carried over from prose.
 heterogeneous fruit datasets, performs leakage-free scene-aware splitting, trains
 per-fruit YOLOv8n detectors and a MobileNetV2 classifier, and reports standard
 detection and classification metrics, demonstrated on mangosteen ripeness, a
-completed rambutan detector (mAP50 0.902), and avocado post-harvest disease
-detection.
+completed rambutan detector (mAP50 0.902), and a complete avocado post-harvest
+disease detector (mAP50 0.791) plus a 3-fruit identity classifier (99.4 %).
 
 ---
 
@@ -227,10 +227,9 @@ Held-out test set, 65 images / 83 boxes (`results/rambutan_detect/test_metrics.j
 | mAP50 | **0.9024** |
 | mAP50-95 | **0.8542** |
 
-This is the only completed detection run in the project. Note the gap to the last
-validation epoch (mAP50 0.990 on 63 images): with a 65-image test split the
-difference is within sampling noise, and it is exactly the kind of spread to
-report honestly instead of quoting the validation number.
+Note the gap to the last validation epoch (mAP50 0.990 on 63 images): with a
+65-image test split the difference is within sampling noise, and it is exactly the
+kind of spread to report honestly instead of quoting the validation number.
 
 ### 6.2 Mangosteen ripeness detector — YOLOv8n, stopped at epoch 26/40 ⏳
 
@@ -247,16 +246,47 @@ Last recorded validation (epoch 26, `results/mangosteen_yolov8n/results.csv`):
 written by an earlier, different checkpoint and does not describe the current
 `weights/best.pt`; do not quote it. Re-run to 40/40 before reporting mangosteen.
 
-### 6.3 Avocado disease detector — YOLOv8n, 40 epochs ⏳ training
+### 6.3 Avocado disease detector — YOLOv8n, 40 epochs ✅ complete
 
 Data: `prepared_avocado/detection` (5 classes, 6,081 / 541 / 268 images, 10,290
 crops). Recipe: batch 8, imgsz 512, workers 0, run name `avocado_detect`.
 
-Training was running at the time of writing (epoch 4/40, box loss 1.26). No
-metrics exist yet; `results/avocado_detect/test_metrics.json` will appear when the
-run finishes. Do not report partial numbers.
+Held-out test set, 268 images (`results/avocado_detect/test_metrics.json`):
 
-### 6.4 Prepared crop counts
+| Metric | Value |
+|---|---|
+| precision | 0.7595 |
+| recall | 0.7381 |
+| mAP50 | **0.7913** |
+| mAP50-95 | **0.5359** |
+
+`stem-end-rot` has 21 training boxes and none in the test split, so the overall
+numbers omit it from per-class evaluation; do not quote a `stem-end-rot` score.
+
+The last validation epoch (mAP50 0.734, mAP50-95 0.497) is close to the test
+result, so unlike the small rambutan split there is no large validation/test gap
+to explain.
+
+### 6.4 Fruit-identity classifier — MobileNetV2, 10 epochs ✅ complete
+
+Data: `prepared_fruit_id` (3 classes: avocado 1,500 / mangosteen 1,500 /
+rambutan 753 train crops, scene-capped val/test). Recipe: batch 32, 3 frozen
+epochs then fine-tuning, seed 42.
+
+Held-out test set, 859 crops (`results/fruit_id/test_report.txt`):
+
+| Class | Precision | Recall | F1 | Support |
+|---|---|---|---|---|
+| avocado | 1.000 | 0.987 | 0.993 | 376 |
+| mangosteen | 0.995 | 1.000 | 0.998 | 400 |
+| rambutan | 0.965 | 1.000 | 0.982 | 83 |
+| **accuracy** | | | **0.994** | 859 |
+
+This model picks the detector in Auto mode. The earlier checkpoint
+(`results/fruit_id_legacy_lychee/`) had no avocado class and is kept only as a
+record of the lychee-era project.
+
+### 6.5 Prepared crop counts
 
 | Prepared set | Classes | Images (train/val/test) | Crops |
 |---|---|---|---|
@@ -316,7 +346,8 @@ python 06_gui.py     # desktop demo
 | Label-mapping evidence | `results/preview_{mangosteen,rambutan_detect,avocado}_id<n>.jpg` |
 | Rambutan curves / CM / predictions | `results/rambutan_detect/*`, `results/rambutan_detect_test/*` |
 | Mangosteen curves (partial) | `results/mangosteen_yolov8n/*` |
-| Avocado curves (in progress) | `results/avocado_detect/*` |
+| Avocado curves / CM / predictions | `results/avocado_detect/*`, `results/avocado_detect_test/*` |
+| Identity classifier report / CM | `results/fruit_id/{test_report.txt,confusion_matrix.png}` |
 | Trained weights | `results/rambutan_detect/weights/best.pt`, `results/mangosteen_yolov8n/weights/best.pt`, `results/avocado_detect/weights/best.pt` |
 | Raw logs | `train_rambutan.log`, `train_mangosteen_clean.log`, `prep_*.log`, `merge_prep.log` |
 
@@ -324,9 +355,10 @@ python 06_gui.py     # desktop demo
 
 ## 10. Limitations and threats to validity
 
-1. **Only one completed detector.** Rambutan is complete (mAP50 0.902); mangosteen
-   was interrupted at 26/40 and avocado is still training. Plan the paper around
-   completed runs, or wait for the other two.
+1. **Mangosteen detector was interrupted.** Rambutan (mAP50 0.902) and avocado
+   (mAP50 0.791) are complete; mangosteen stopped at 26/40 and has no trustworthy
+   final test pass. Report only the two completed runs, or finish mangosteen
+   first.
 2. **Small test splits.** Rambutan 65 images / 83 boxes; avocado test 268 images
    with no `stem-end-rot` example at all. Confidence intervals are wide and not
    reported.
@@ -347,10 +379,10 @@ python 06_gui.py     # desktop demo
    ripeness/disease classifiers are not validated across fruits.
 10. **Source annotation quality not independently audited.** Labels were verified
     visually on preview grids; there is no inter-annotator agreement study.
-11. **Legacy checkpoints.** The identity classifier in `results/fruit_id/best.pt`
-    was trained before the current fruit set and still contains one retired class;
-    the GUI and CLI suppress it from all output. Retrain the identity model from
-    the current prepared sets before publishing anything about it.
+11. **Legacy checkpoint.** The multi-fruit detector `results/fruits_ripeness2/` was
+    trained before the project moved to avocado and still contains a retired
+    lychee class; the GUI and CLI suppress it from all output. The identity
+    classifier has been retrained on the current 3-fruit set.
 12. **No deployment benchmark.** No ONNX/TensorRT export, no phone FPS, no latency
     budget for a packing line; stated inference times are GPU-only.
 
@@ -359,19 +391,19 @@ python 06_gui.py     # desktop demo
 ## 11. Suggested manuscript outline
 
 1. **Abstract** — problem, pipeline, three datasets, rambutan mAP50 0.902, avocado
-   disease set of 6,890 images / 10,301 boxes.
+   mAP50 0.791 (6,890 images / 10,301 boxes), identity classifier 99.4 %.
 2. **Introduction** — post-harvest grading and disease screening; why per-fruit
    bespoke models do not scale.
 3. **Related work** — YOLO in agriculture; transfer learning for ripeness and
    disease; leakage in agricultural datasets.
 4. **Materials and methods** — datasets (§3), scene-aware preparation, detection
    training (§5.1), classification (§5.2), metrics (§7).
-5. **Results** — rambutan detector, then mangosteen and avocado as they complete.
+5. **Results** — rambutan and avocado detectors, identity classifier; mangosteen as pending.
 6. **Discussion** — rare-class behaviour (`stem-end-rot`), test-vs-validation
    spread on small splits, memory constraints of a 6 GB GPU, dataset bias.
 7. **Limitations** — §10 in the paper's own voice.
-8. **Conclusion and future work** — complete mangosteen and avocado, multi-seed
-   variance, baselines and ablations, ONNX/TensorRT edge benchmark.
+8. **Conclusion and future work** — complete mangosteen, multi-seed variance,
+   baselines and ablations, ONNX/TensorRT edge benchmark.
 9. **Data availability and ethics** — §12.
 
 ---
@@ -407,7 +439,8 @@ in the paper (CC BY requires credit even after re-packaging):
   classifier + 1 identity classifier.
 - Images across datasets: 19,754 (12,217 + 647 + 6,890).
 - Annotated boxes: 29,444 (18,232 mangosteen / 911 rambutan / 10,301 avocado).
-- Best reported detection result: mAP50 0.902, mAP50-95 0.854 (rambutan test).
+- Best reported detection result: mAP50 0.902, mAP50-95 0.854 (rambutan test);
+  avocado detector mAP50 0.791, mAP50-95 0.536; identity classifier 99.4 % accuracy.
 - Seeds: 42 everywhere; deterministic training enabled.
 - Code: 8 scripts + 1 YAML registry; no hardcoded fruit classes.
 

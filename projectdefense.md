@@ -21,9 +21,10 @@ builds a **single configuration-driven pipeline** that ingests heterogeneous fru
 a **MobileNetV2 transfer-learning classifier**, and reports standard detection and classification
 metrics. It is demonstrated on three fruits — **mangosteen (ripeness), rambutan (whole fruit vs.
 peel) and avocado (five post-harvest diseases)** — covering 19,754 images and 29,444 annotated boxes.
-The completed rambutan detector reaches **mAP50 0.9024** (mAP50-95 0.8542) on its held-out test
-split; mangosteen and avocado runs are reported as work in progress. The engineering claim is
-**reuse**: adding a fruit means editing a YAML entry, not writing a new model.
+The completed rambutan detector reaches **mAP50 0.9024** (mAP50-95 0.8542) and the avocado detector
+**mAP50 0.7913** (mAP50-95 0.5359) on their held-out test splits; the mangosteen run is reported as
+work in progress. The engineering claim is **reuse**: adding a fruit means editing a YAML entry, not
+writing a new model.
 
 **One-sentence contribution.** A reusable, declarative pipeline that turns any YOLO-format fruit
 dataset into a leakage-free detection task whose class names carry the graded state, demonstrated on
@@ -328,11 +329,22 @@ Last recorded validation (epoch 26, `results/mangosteen_yolov8n/results.csv`):
 was written earlier from a different checkpoint (different run) and must not be quoted. Either re-run
 to 40/40 or report mangosteen as work in progress.
 
-### 6.3 Avocado disease detector — YOLOv8n, 40 epochs ⏳ training
+### 6.3 Avocado disease detector — YOLOv8n, 40 epochs ✅ complete
 
 Data: `prepared_avocado/detection` (5 classes, 6,081 / 541 / 268 images, 10,290 crops). Recipe:
-batch 8, imgsz 512, workers 0, run `avocado_detect`. At inspection the run was a few epochs in with
-no validation metrics written yet. No numbers to report.
+batch 8, imgsz 512, workers 0, run `avocado_detect`.
+
+Held-out test set, 268 images (`results/avocado_detect/test_metrics.json`):
+
+| P | R | mAP50 | mAP50-95 |
+|---|---|---|---|
+| 0.7595 | 0.7381 | **0.7913** | **0.5359** |
+
+`stem-end-rot` has 21 train boxes and none in test, so it has no per-class test score. Validation at
+epoch 40 (mAP50 0.734) is close to test, so there is no large val/test gap to explain here.
+
+A 3-class fruit-identity MobileNetV2 (`results/fruit_id/`) reaches **99.4 % test accuracy** on 859
+crops (avocado F1 0.993, mangosteen 0.998, rambutan 0.982) and selects the detector in Auto mode.
 
 ### 6.4 Summary table for the paper
 
@@ -340,7 +352,8 @@ no validation metrics written yet. No numbers to report.
 |---|---|---|---|---|---|---|---|---|
 | Rambutan (YOLOv8n) | detect + part | 2 | 65 img / 83 boxes | **0.9024** | **0.8542** | 0.9457 | 0.8614 | ✅ |
 | Mangosteen (YOLOv8n) | detect + grade | 2 | 505 img | — | — | — | — | ⏳ 26/40 |
-| Avocado (YOLOv8n) | detect disease | 5 | 268 img | — | — | — | — | ⏳ training |
+| Avocado (YOLOv8n) | detect disease | 5 | 268 img | 0.7913 | 0.5359 | 0.7595 | 0.7381 | ✅ |
+| Fruit identity (MobileNetV2) | classify fruit | 3 | 859 crops | — | — | acc 0.994 | — | ✅ |
 
 ---
 
@@ -413,7 +426,8 @@ python 06_gui.py
 | Rambutan confusion matrices | `results/rambutan_detect/confusion_matrix{,_normalized}.png` |
 | Rambutan test predictions | `results/rambutan_detect_test/val_batch*_{labels,pred}.jpg` |
 | Mangosteen curves (partial) | `results/mangosteen_yolov8n/*` |
-| Avocado curves (in progress) | `results/avocado_detect/*` |
+| Avocado curves / CM / predictions | `results/avocado_detect/*`, `results/avocado_detect_test/*` |
+| Identity classifier report / CM | `results/fruit_id/{test_report.txt,confusion_matrix.png}` |
 | Trained weights | `results/rambutan_detect/weights/best.pt`, `results/mangosteen_yolov8n/weights/best.pt`, `results/avocado_detect/weights/best.pt` |
 | Raw logs | `train_rambutan.log`, `train_mangosteen_clean.log`, `prep_*.log`, `merge_prep.log` |
 
@@ -444,8 +458,8 @@ availability section. No human-subject data and no personal images — say so ex
 
 ## 11. Limitations and threats to validity (write these before the panel finds them)
 
-1. **Only one completed detector.** Rambutan is complete; mangosteen stopped at 26/40 and avocado is
-   still training. Report accordingly.
+1. **Mangosteen detector was interrupted.** Rambutan and avocado are complete; mangosteen stopped at
+   26/40 and has no trustworthy final test pass. Report that run as work in progress.
 2. **Small test splits.** Rambutan 65 images / 83 boxes; avocado 268 images with **zero**
    `stem-end-rot` examples. Wide confidence intervals, no bootstrap CI reported.
 3. **Single seed, single run.** No variance across seeds, no significance tests — the most likely
@@ -465,9 +479,9 @@ availability section. No human-subject data and no personal images — say so ex
    do not quote validation numbers as results.
 10. **Source annotation quality not independently audited.** Labels were verified visually on preview
     grids; no inter-annotator agreement study.
-11. **Legacy identity checkpoint.** `results/fruit_id/best.pt` predates the current fruit set and
-    still contains one retired class, which the GUI and CLI suppress from all output. Retrain it
-    before publishing identity results.
+11. **Legacy detector checkpoint.** The multi-fruit detector `results/fruits_ripeness2/` predates the
+    current fruit set and still contains a retired lychee class, which the GUI and CLI suppress from
+    all output. The identity classifier itself has been retrained on the current 3-fruit set.
 12. **No deployment/edge benchmark.** No ONNX/TensorRT export, no phone FPS, no latency budget for a
     packing line; stated inference times are GPU-only.
 
@@ -481,7 +495,8 @@ Checked against files on disk.
 |---|---|---|
 | Rambutan detector result | `results/rambutan_detect/test_metrics.json`: P 0.9457, R 0.8614, mAP50 0.9024, mAP50-95 0.8542; 40/40 epochs | Safe to report |
 | Mangosteen detector result | `results/mangosteen_yolov8n/results.csv` stops at epoch 26; `test_metrics.json` is from an older run | Do not quote the JSON; re-run |
-| Avocado detector result | `results/avocado_detect/` has 40-epoch `args.yaml` and only a few `results.csv` rows | No result yet |
+| Avocado detector result | `results/avocado_detect/test_metrics.json`: P 0.7595, R 0.7381, mAP50 0.7913, mAP50-95 0.5359 | Safe to report |
+| Identity classifier result | `results/fruit_id/test_report.txt`: accuracy 0.994, classes avocado/mangosteen/rambutan | Safe to report |
 | Dataset totals 19,754 images / 29,444 boxes | matches `results/audit.csv` and disk counts | No change |
 | Avocado `stem-end-rot` | 21 boxes, train only; 0 in valid/test | State as insufficient data |
 | `prepared*/summary.json` crop counts | match the prepared folders | No change |
@@ -503,8 +518,8 @@ classifier suits a grading station that already has segmented fruit.
 
 **Q3. Why is one fruit's run incomplete?**
 Resources. On a 6 GB GPU the larger datasets need batch 4–8 at 512 px, and the mangosteen run was
-interrupted (26/40) when GPU time was needed for the avocado run. That is a scheduling fact, not a
-modelling result — which is why the numbers are reported as pending.
+interrupted (26/40) when GPU time was needed for the avocado run, which then completed 40/40. That
+is a scheduling fact, not a modelling result — which is why only the mangosteen numbers are pending.
 
 **Q4. Could your reported metrics be inflated by leakage?**
 That is what the split design addresses. Splits are grouped by scene/copy key, and no augmented image
@@ -551,7 +566,8 @@ edit — which matters for under-resourced crops with small public datasets.
    detection; dataset leakage in agricultural vision.
 4. **Materials and methods** — §4 datasets, §5.1 leakage control, §5.2 detection training, §5.3
    classification training, §5.4 metrics.
-5. **Results** — §6.1 rambutan; §6.2–6.3 as pending, clearly labelled.
+5. **Results** — §6.1 rambutan, §6.3 avocado and identity; §6.2 mangosteen as pending, clearly
+   labelled.
 6. **Discussion** — rare-class behaviour; validation-vs-test spread on small splits; memory
    constraints; dataset bias.
 7. **Limitations** — §11, in the paper's own voice.
@@ -563,14 +579,12 @@ edit — which matters for under-resourced crops with small public datasets.
 
 ## 15. Remaining work before submission (priority order)
 
-1. **Finish the avocado run** and record a fresh `test_metrics.json`.
-2. **Re-run mangosteen to 40/40** and re-evaluate; discard the current `test_metrics.json`.
-3. **Add multi-seed variance** (3 seeds per detector) and report mean ± std with confidence intervals.
-4. **Add at least two baselines** (YOLOv8s or YOLOv8m; ResNet-50 or EfficientNet-B0 classifier).
-5. **Ablate** crop padding (0 % vs 10 %), class weighting, and scene grouping versus a naive image split.
-6. **Retrain the identity classifier** on the current prepared sets so no retired class remains.
-7. **Pin dependency versions** and archive code + weights with a DOI (Zenodo).
-8. **Finalise the CC BY attribution text** for all three datasets.
+1. **Re-run mangosteen to 40/40** and re-evaluate; discard the current `test_metrics.json`.
+2. **Add multi-seed variance** (3 seeds per detector) and report mean ± std with confidence intervals.
+3. **Add at least two baselines** (YOLOv8s or YOLOv8m; ResNet-50 or EfficientNet-B0 classifier).
+4. **Ablate** crop padding (0 % vs 10 %), class weighting, and scene grouping versus a naive image split.
+5. **Pin dependency versions** and archive code + weights with a DOI (Zenodo).
+6. **Finalise the CC BY attribution text** for all three datasets.
 
 ---
 

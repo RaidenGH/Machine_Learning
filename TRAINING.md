@@ -33,8 +33,9 @@ python 02_prepare.py --model avocado-detect --out prepared_avocado
 python 03_train_detect.py --data prepared_avocado/detection/data.yaml --epochs 40 --batch 8 --imgsz 512 --name avocado_detect
 ```
 
-Drop to `--batch 4` if the run stops with `Insufficient memory`. There is no final test result yet;
-the run currently in `results/avocado_detect/` is the one to report once it reaches 40/40.
+Drop to `--batch 4` if the run stops with `Insufficient memory`. Completed 40/40: **mAP50 0.7913,
+mAP50-95 0.5359** (test; P 0.760, R 0.738). `stem-end-rot` has no test boxes, so it has no
+per-class score.
 
 ### 2. Rambutan detector (2 classes: rambutan + rambutan-peel)
 
@@ -70,9 +71,13 @@ reports do not overwrite each other.
 ### 5. Fruit-identity classifier (which fruit is in the photo)
 
 ```bash
-python merge_to_fruit_id.py --src prepared_mangosteen/classification prepared_rambutan_detect/classification --out prepared_fruit_id --max-per-class 1500
+python merge_to_fruit_id.py --src prepared_mangosteen/classification prepared_rambutan_detect/classification prepared_avocado/classification --out prepared_fruit_id --max-per-class 1500
 python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/fruit_id
 ```
+
+Recorded result: **99.4% test accuracy** (avocado F1 0.993, mangosteen 0.998, rambutan 0.982,
+859 test crops). The 3-class set is what Auto mode in `06_gui.py` uses to pick a detector, so
+rebuild it whenever the fruit set changes.
 
 Note: rambutan crops come from `prepared_rambutan_detect/classification`, so they include both
 rambutan and rambutan-peel boxes (both treated as the `rambutan` fruit class via the
