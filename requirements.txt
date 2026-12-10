@@ -2,6 +2,7 @@ torch
 torchvision
 ultralytics
 pillow
+tkinterdnd2
 numpy
 matplotlib
 scikit-learn

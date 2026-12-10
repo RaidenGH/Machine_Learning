@@ -13,7 +13,7 @@ MobileNetV2 classifier, and reports standard metrics. Current status:
 | Model | Classes | Status | Test result |
 |---|---|---|---|
 | `rambutan-detect` | 2 | complete, 40 epochs | mAP50 **0.9024**, mAP50-95 0.8542 |
-| `ripeness` (mangosteen) | 2 | stopped at epoch 26/40 | no final test pass yet |
+| `ripeness` (mangosteen) | 2 | complete, 40 epochs | mAP50 **0.9266**, mAP50-95 0.7505 |
 | `avocado-detect` | 5 | complete, 40 epochs | mAP50 **0.7913**, mAP50-95 0.5359 |
 | fruit identity | 3 | complete, 10 epochs | 99.4% accuracy (test) |
 
@@ -77,8 +77,9 @@ shown: `06_gui.py` and `05_predict.py` drop it from the output.
 ```
 python 06_gui.py
 ```
-A window opens: **Open image…** → **Analyze**. Pick a mode (Auto, Mangosteen
-ripeness, Rambutan only, Avocado disease) and a confidence threshold. In
+A window opens: **Open image…** → **Analyze** (drag a photo onto the window or
+press Ctrl+V to use the clipboard). Pick a mode (Auto, Mangosteen ripeness,
+Rambutan only, Avocado disease) and a confidence threshold. In
 Auto mode the identity classifier decides which fruit is in the photo, then only
 the matching detector runs, so one fruit model never labels another fruit.
 

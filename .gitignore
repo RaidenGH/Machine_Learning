@@ -26,6 +26,12 @@ runs/
 # ---- Logs ----
 *.log
 
+# ---- Local test photos (dropped in for manual checks, not dataset images) ----
+*.webp
+mangosteen[0-9]*
+rambutan[0-9]*
+avocado[0-9]*
+
 # ---- Caches ----
 *.cache
 __pycache__/

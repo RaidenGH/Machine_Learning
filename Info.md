@@ -18,8 +18,8 @@ carried over from prose.
 **One-sentence contribution.** A single configuration-driven pipeline that ingests
 heterogeneous fruit datasets, performs leakage-free scene-aware splitting, trains
 per-fruit YOLOv8n detectors and a MobileNetV2 classifier, and reports standard
-detection and classification metrics, demonstrated on mangosteen ripeness, a
-completed rambutan detector (mAP50 0.902), and a complete avocado post-harvest
+detection and classification metrics, demonstrated on mangosteen ripeness
+(mAP50 0.927), a rambutan detector (mAP50 0.902), and an avocado post-harvest
 disease detector (mAP50 0.791) plus a 3-fruit identity classifier (99.4 %).
 
 ---
@@ -155,7 +155,7 @@ Key design choices:
     ├── audit.csv, preview_<fruit>_id<n>.jpg
     ├── rambutan_detect/           # complete run: weights, curves, test_metrics.json
     ├── rambutan_detect_test/      # held-out test visualisations
-    ├── mangosteen_yolov8n/        # stopped at epoch 26/40
+    ├── mangosteen_yolov8n/        # complete run: weights, curves, test_metrics.json
     ├── avocado_detect/            # training
     └── predict/
 ```
@@ -231,20 +231,23 @@ Note the gap to the last validation epoch (mAP50 0.990 on 63 images): with a
 65-image test split the difference is within sampling noise, and it is exactly the
 kind of spread to report honestly instead of quoting the validation number.
 
-### 6.2 Mangosteen ripeness detector — YOLOv8n, stopped at epoch 26/40 ⏳
+### 6.2 Mangosteen ripeness detector — YOLOv8n, 40 epochs ✅ complete
 
 Data: `prepared_mangosteen/detection` (2 classes, 10,685 / 1,027 / 505 images,
-18,174 crops). Recipe: batch 4, imgsz 512, workers 0.
+18,174 crops). Recipe: batch 4, imgsz 512, workers 0. The run stopped at epoch
+26 and was resumed with `--resume`, which restored the original schedule and
+continued the final 14 epochs from `weights/last.pt`.
 
-Last recorded validation (epoch 26, `results/mangosteen_yolov8n/results.csv`):
+Held-out test set, 505 images (`results/mangosteen_yolov8n/test_metrics.json`):
 
-| P | R | mAP50 | mAP50-95 |
+| Precision | Recall | mAP50 | mAP50-95 |
 |---|---|---|---|
-| 0.957 | 0.855 | 0.927 | 0.739 |
+| 0.9475 | 0.8615 | **0.9266** | **0.7505** |
 
-**No final test pass.** `results/mangosteen_yolov8n/test_metrics.json` on disk was
-written by an earlier, different checkpoint and does not describe the current
-`weights/best.pt`; do not quote it. Re-run to 40/40 before reporting mangosteen.
+Validation at epoch 40 reached P 0.944 / R 0.876 / mAP50 0.938 / mAP50-95 0.771,
+and that epoch was also the best by mAP50-95, so `best.pt` is the epoch-40
+checkpoint. The val→test gap is about 0.01 mAP50, the smallest of the three
+detectors.
 
 ### 6.3 Avocado disease detector — YOLOv8n, 40 epochs ✅ complete
 
@@ -345,7 +348,7 @@ python 06_gui.py     # desktop demo
 | Dataset counts table | `results/audit.csv`, `prepared*/summary.json` |
 | Label-mapping evidence | `results/preview_{mangosteen,rambutan_detect,avocado}_id<n>.jpg` |
 | Rambutan curves / CM / predictions | `results/rambutan_detect/*`, `results/rambutan_detect_test/*` |
-| Mangosteen curves (partial) | `results/mangosteen_yolov8n/*` |
+| Mangosteen curves / CM / test pass | `results/mangosteen_yolov8n/*` |
 | Avocado curves / CM / predictions | `results/avocado_detect/*`, `results/avocado_detect_test/*` |
 | Identity classifier report / CM | `results/fruit_id/{test_report.txt,confusion_matrix.png}` |
 | Trained weights | `results/rambutan_detect/weights/best.pt`, `results/mangosteen_yolov8n/weights/best.pt`, `results/avocado_detect/weights/best.pt` |
@@ -355,10 +358,12 @@ python 06_gui.py     # desktop demo
 
 ## 10. Limitations and threats to validity
 
-1. **Mangosteen detector was interrupted.** Rambutan (mAP50 0.902) and avocado
-   (mAP50 0.791) are complete; mangosteen stopped at 26/40 and has no trustworthy
-   final test pass. Report only the two completed runs, or finish mangosteen
-   first.
+1. **The identity router has a domain gap on real-world photos.** Its 99.4 % test
+   accuracy is on dataset crops. On three real photos it classified two of three
+   correctly: a hand-held cut fruit was read as rambutan (97.8 %) and a table of
+   fruits as avocado (92.5 %). Auto mode is therefore reliable on dataset-style
+   images but can route a real photo to the wrong detector; the explicit modes
+   avoid it. The fix is real-world training photos, not more epochs.
 2. **Small test splits.** Rambutan 65 images / 83 boxes; avocado test 268 images
    with no `stem-end-rot` example at all. Confidence intervals are wide and not
    reported.
@@ -381,8 +386,10 @@ python 06_gui.py     # desktop demo
     visually on preview grids; there is no inter-annotator agreement study.
 11. **Legacy checkpoint.** The multi-fruit detector `results/fruits_ripeness2/` was
     trained before the project moved to avocado and still contains a retired
-    lychee class; the GUI and CLI suppress it from all output. The identity
-    classifier has been retrained on the current 3-fruit set.
+    lychee class; the GUI and CLI suppress it from all output. The GUI no longer
+    uses it (Auto routes mangosteen to the dedicated detector), while
+    `05_predict.py --mode detect` still defaults to it. The identity classifier
+    has been retrained on the current 3-fruit set.
 12. **No deployment benchmark.** No ONNX/TensorRT export, no phone FPS, no latency
     budget for a packing line; stated inference times are GPU-only.
 
@@ -398,12 +405,13 @@ python 06_gui.py     # desktop demo
    disease; leakage in agricultural datasets.
 4. **Materials and methods** — datasets (§3), scene-aware preparation, detection
    training (§5.1), classification (§5.2), metrics (§7).
-5. **Results** — rambutan and avocado detectors, identity classifier; mangosteen as pending.
+5. **Results** — mangosteen, rambutan and avocado detectors, identity classifier,
+   with the validation-vs-test gaps stated.
 6. **Discussion** — rare-class behaviour (`stem-end-rot`), test-vs-validation
    spread on small splits, memory constraints of a 6 GB GPU, dataset bias.
 7. **Limitations** — §10 in the paper's own voice.
-8. **Conclusion and future work** — complete mangosteen, multi-seed variance,
-   baselines and ablations, ONNX/TensorRT edge benchmark.
+8. **Conclusion and future work** — multi-seed variance, baselines and ablations,
+   real-world photos for the identity router, ONNX/TensorRT edge benchmark.
 9. **Data availability and ethics** — §12.
 
 ---

@@ -2,9 +2,10 @@
 
     python 06_gui.py
 
-Click "Open image...", pick a photo, press "Analyze".  The window draws a box
-around every fruit it finds and names it and its state (ripeness grade, peel,
-or avocado disease) together with the confidence.
+Click "Open photo...", pick a photo, press "Analyze".  A photo can also be
+dragged onto the window or pasted from the clipboard (Ctrl+V).  The window draws
+a box around every fruit it finds and names it and its state (ripeness grade,
+peel, or avocado disease) together with the confidence.
 
 Two models work together: the identity classifier (results/fruit_id) decides
 which fruit is in the photo, and the matching detector draws the boxes.  That
@@ -23,12 +24,20 @@ from tkinter import filedialog, ttk
 
 import torch
 import torch.nn as nn
-from PIL import Image, ImageDraw, ImageFont, ImageTk
+from PIL import Image, ImageDraw, ImageFont, ImageGrab, ImageTk
 from torchvision import models, transforms
+
+try:                                       # native drag-and-drop (TkDND plugin)
+    from tkinterdnd2 import DND_FILES, TkinterDnD
+
+    HAVE_DND = True
+except Exception:                          # noqa: BLE001 - stay usable without it
+    DND_FILES = TkinterDnD = None
+    HAVE_DND = False
 
 ROOT = Path(__file__).resolve().parent
 
-MULTI = "results/fruits_ripeness2/weights/best.pt"      # mangosteen ripeness
+MULTI = "results/fruits_ripeness2/weights/best.pt"      # legacy 5-class fallback only
 RAMBUTAN = "results/rambutan_detect/weights/best.pt"    # rambutan / rambutan-peel
 MANGOSTEEN = "results/mangosteen_yolov8n/weights/best.pt"
 AVOCADO = "results/avocado_detect/weights/best.pt"      # appears once trained
@@ -40,21 +49,38 @@ IDENTITY = "results/fruit_id/best.pt"
 HIDDEN = {"lychee"}
 
 CHOICES = {
-    "Auto (recognise the fruit, then run the matching detector)": None,
+    "Auto (fruit + state)": None,
     "Mangosteen ripeness": MANGOSTEEN,
     "Rambutan only": RAMBUTAN,
 }
 if (ROOT / AVOCADO).exists():
-    CHOICES["Avocado (disease)"] = AVOCADO
+    CHOICES["Avocado disease"] = AVOCADO
 
 IMGSZ = 640        # inference size
 MEAN, STD = [0.485, 0.456, 0.406], [0.229, 0.224, 0.225]
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".bmp", ".webp"}
+
+# ---- palette ------------------------------------------------------------
+BG = "#0d0f14"
+HEADER = "#111420"
+PANEL = "#151924"
+PANEL_2 = "#1d2230"
+BORDER = "#242a38"
+CANVAS_BG = "#080a0e"
+TEXT = "#eceaf3"
+MUTED = "#9096a5"
+ACCENT = "#8b5cf6"
+ACCENT_HOVER = "#9c74ff"
+OK = "#4ade9f"
+WARN = "#ffb86b"
+ERROR = "#ff6b6b"
+
 COLORS = {
-    "mangosteen": (124, 76, 196),
-    "rambutan": (34, 148, 92),
-    "avocado": (86, 128, 40),
+    "mangosteen": (186, 148, 255),
+    "rambutan": (74, 222, 163),
+    "avocado": (165, 214, 106),
 }
-FALLBACK_COLOR = (90, 90, 96)
+FALLBACK_COLOR = (150, 155, 170)
 
 _detectors: dict[str, object] = {}
 _identity = None
@@ -118,10 +144,15 @@ def describe(class_name: str) -> tuple[str, str]:
     return fruit.capitalize(), state
 
 
-def run_detector(image_path: Path, weight: str, conf: float):
-    """-> [(x1, y1, x2, y2, confidence, fruit, state)] for one detector."""
+def run_detector(source, weight: str, conf: float):
+    """-> [(x1, y1, x2, y2, confidence, fruit, state)] for one detector.
+
+    source is a file path or a PIL image (clipboard paste has no file), which
+    Ultralytics accepts directly.
+    """
     model = get_detector(weight)
-    res = model.predict(source=str(image_path), conf=conf, imgsz=IMGSZ, verbose=False)[0]
+    src = str(source) if isinstance(source, (str, Path)) else source
+    res = model.predict(source=src, conf=conf, imgsz=IMGSZ, verbose=False)[0]
     found = []
     for box in res.boxes:
         class_name = model.names[int(box.cls[0])]
@@ -141,18 +172,19 @@ def analyze_photo(image_path: Path, img: Image.Image, choice: str | None, conf: 
     choice is None for "Auto", else the weight file the user picked.
     """
     if choice is not None:
-        return run_detector(image_path, choice, conf), None, 0.0, {}
+        return run_detector(image_path or img, choice, conf), None, 0.0, {}
 
     fruit, prob, probs = identify(img)
     if fruit is None:
         return [], None, 0.0, {}
-    # Each fruit has its own detector; rambutan and avocado also decide their own
-    # boxes, while mangosteen ripeness lives in the multi-fruit model.
-    weight = {"rambutan": RAMBUTAN, "avocado": AVOCADO}.get(fruit, MULTI)
+    # Each fruit has its own detector, including mangosteen. MULTI is kept only as
+    # a fallback for a fruit the identity model names without dedicated weights.
+    weight = {"mangosteen": MANGOSTEEN, "rambutan": RAMBUTAN,
+              "avocado": AVOCADO}.get(fruit, MULTI)
     if not (ROOT / weight).exists():
         # Fruit was recognised but its detector has not been trained yet.
         return [], fruit, prob, probs
-    return run_detector(image_path, weight, conf), fruit, prob, probs
+    return run_detector(image_path or img, weight, conf), fruit, prob, probs
 
 
 def load_font(size: int):
@@ -187,8 +219,94 @@ def render(img: Image.Image, found, max_w: int, max_h: int) -> Image.Image:
         pad = 4
         ty = max(0, box[1] - th - 2 * pad)
         draw.rectangle([box[0], ty, box[0] + tw + 2 * pad, ty + th + 2 * pad], fill=color)
-        draw.text((box[0] + pad, ty + pad - top), label, font=font, fill=(255, 255, 255))
+        draw.text((box[0] + pad, ty + pad - top), label, font=font, fill=(16, 14, 22))
     return out
+
+
+def _hex(color) -> str:
+    return "#%02x%02x%02x" % color
+
+
+def apply_theme(root: tk.Tk) -> None:
+    """One dark, flat theme for every ttk widget in the window."""
+    style = ttk.Style(root)
+    try:
+        style.theme_use("clam")
+    except tk.TclError:
+        pass
+
+    root.configure(bg=BG)
+    style.configure(".", background=BG, foreground=TEXT, font=("Segoe UI", 10),
+                    bordercolor=BORDER, focuscolor=BG)
+
+    style.configure("TFrame", background=BG)
+    style.configure("Header.TFrame", background=HEADER)
+    style.configure("Panel.TFrame", background=PANEL)
+
+    style.configure("Brand.TLabel", background=HEADER, foreground=TEXT,
+                    font=("Segoe UI Semibold", 16))
+    style.configure("Tagline.TLabel", background=HEADER, foreground=MUTED,
+                    font=("Segoe UI", 9))
+    style.configure("Chip.TLabel", background=HEADER, foreground=MUTED,
+                    font=("Segoe UI", 9))
+    style.configure("Status.TLabel", background=HEADER, foreground=MUTED,
+                    font=("Segoe UI", 9))
+
+    style.configure("Section.TLabel", background=PANEL, foreground="#7d8393",
+                    font=("Segoe UI", 8, "bold"))
+    style.configure("Field.TLabel", background=PANEL, foreground=TEXT,
+                    font=("Segoe UI", 9))
+    style.configure("Hint.TLabel", background=PANEL, foreground=MUTED,
+                    font=("Segoe UI", 9))
+    style.configure("Value.TLabel", background=PANEL, foreground="#c9b6ff",
+                    font=("Segoe UI", 10, "bold"))
+    style.configure("Count.TLabel", background=PANEL, foreground=MUTED,
+                    font=("Segoe UI", 9))
+
+    # flat buttons: filled accent for the primary action, quiet fill elsewhere
+    style.configure("Accent.TButton", background=ACCENT, foreground="#ffffff",
+                    font=("Segoe UI", 10, "bold"), padding=(14, 12),
+                    borderwidth=0, focuscolor=ACCENT)
+    style.map("Accent.TButton",
+              background=[("disabled", "#2a2537"), ("pressed", "#7a4de0"),
+                          ("active", ACCENT_HOVER)],
+              foreground=[("disabled", "#726d80")])
+
+    style.configure("Ghost.TButton", background=PANEL_2, foreground=TEXT,
+                    font=("Segoe UI", 10), padding=(14, 10),
+                    borderwidth=0, focuscolor=PANEL_2)
+    style.map("Ghost.TButton",
+              background=[("disabled", "#181b23"), ("pressed", "#262c3b"),
+                          ("active", "#262c3b")],
+              foreground=[("disabled", "#5c6070")])
+
+    style.configure("TCombobox", fieldbackground=PANEL_2, background=PANEL_2,
+                    foreground=TEXT, arrowcolor=MUTED, bordercolor=BORDER,
+                    lightcolor=PANEL_2, darkcolor=PANEL_2, padding=(10, 7),
+                    selectbackground=PANEL_2, selectforeground=TEXT)
+    style.map("TCombobox",
+              fieldbackground=[("readonly", PANEL_2), ("focus", PANEL_2)],
+              foreground=[("readonly", TEXT)],
+              bordercolor=[("focus", ACCENT), ("hover", "#333a4b")])
+
+    style.configure("Accent.Horizontal.TScale", background=ACCENT,
+                    troughcolor="#232836", bordercolor="#232836",
+                    lightcolor="#232836", darkcolor="#232836",
+                    sliderlength=22, gripcount=0)
+
+    style.configure("Line.TSeparator", background=BORDER)
+    style.configure("Vertical.TScrollbar", background="#2b3140", troughcolor="#121620",
+                    bordercolor="#121620", lightcolor="#2b3140", darkcolor="#2b3140",
+                    arrowcolor=MUTED, arrowsize=12, gripcount=0, width=10)
+    style.map("Vertical.TScrollbar", background=[("active", "#394154")])
+
+    # combobox drop-down is a plain Tk list, styled through the option db
+    root.option_add("*TCombobox*Listbox.background", PANEL_2)
+    root.option_add("*TCombobox*Listbox.foreground", TEXT)
+    root.option_add("*TCombobox*Listbox.selectBackground", ACCENT)
+    root.option_add("*TCombobox*Listbox.selectForeground", "#ffffff")
+    root.option_add("*TCombobox*Listbox.borderWidth", 0)
+    root.option_add("*TCombobox*Listbox.font", "{Segoe UI} 9")
 
 
 class FruitInspector:
@@ -198,70 +316,173 @@ class FruitInspector:
         self.fruits = ["Mangosteen", "Rambutan"]
         if (ROOT / AVOCADO).exists():
             self.fruits.append("Avocado")
-        root.title("Fruit Inspector - " + " / ".join(f.lower() for f in self.fruits))
-        root.geometry("1200x780")
-        root.minsize(940, 600)
-        root.configure(bg="#f4f4f6")
+        root.title("Fruit Inspector — " + " / ".join(f.lower() for f in self.fruits))
+        root.geometry("1280x820")
+        root.minsize(1080, 680)
 
         self.image: Image.Image | None = None
         self.image_path: Path | None = None
         self.found: list = []
         self.is_running = False
+        self._resize_job = None
 
+        apply_theme(root)
         self._build_ui()
 
     # ---------------------------------------------------------------- layout
     def _build_ui(self):
-        bar = ttk.Frame(self.root, padding=(12, 10))
-        bar.pack(side="top", fill="x")
+        self._build_header()
+        self._build_statusbar()
 
-        ttk.Button(bar, text="Open image...", command=self.open_image).pack(side="left")
-        self.analyze_btn = ttk.Button(bar, text="Analyze", command=self.analyze, state="disabled")
-        self.analyze_btn.pack(side="left", padx=(8, 16))
+        body = ttk.Frame(self.root, padding=(16, 14, 16, 12))
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
 
-        ttk.Label(bar, text="Mode:").pack(side="left")
+        self._build_rail(body)
+        self._build_stage(body)
+        self._build_results(body)
+
+        self._enable_dnd()
+        self.root.bind("<Control-o>", lambda _e: self.open_image())
+        self.root.bind("<Control-O>", lambda _e: self.open_image())
+        self.root.bind("<Control-v>", lambda _e: self.paste_image())
+        self.root.bind("<Control-V>", lambda _e: self.paste_image())
+
+        self._write([("Open a photo, then press Analyze.\n\n", "headline"),
+                     ("The model says which fruit it is (" + ", ".join(f.lower() for f in self.fruits)
+                      + ") and what state it is in - ripeness grade, peel, or disease.\n\n", "muted"),
+                     ("Auto mode reads the fruit first, then runs only that fruit's detector.", "muted")])
+
+    def _build_header(self):
+        header = ttk.Frame(self.root, style="Header.TFrame", padding=(20, 14))
+        header.pack(fill="x")
+
+        brand = ttk.Frame(header, style="Header.TFrame")
+        brand.pack(side="left")
+        ttk.Label(brand, text="Fruit Inspector", style="Brand.TLabel").pack(anchor="w")
+        ttk.Label(brand, text="YOLOv8 detectors + MobileNetV2 identity · runs locally",
+                  style="Tagline.TLabel").pack(anchor="w", pady=(2, 0))
+
+        chips = ttk.Frame(header, style="Header.TFrame")
+        chips.pack(side="right")
+        for fruit in self.fruits:
+            cell = ttk.Frame(chips, style="Header.TFrame")
+            cell.pack(side="left", padx=(18, 0))
+            tk.Label(cell, text="●", bg=HEADER, fg=_hex(COLORS[fruit.lower()]),
+                     font=("Segoe UI", 11)).pack(side="left")
+            ttk.Label(cell, text=fruit, style="Chip.TLabel").pack(side="left", padx=(5, 0))
+
+        tk.Frame(self.root, bg=BORDER, height=1).pack(fill="x")
+
+    def _build_rail(self, body):
+        rail = ttk.Frame(body, style="Panel.TFrame", padding=(16, 16), width=282)
+        rail.grid(row=0, column=0, sticky="nsw", padx=(0, 14))
+        rail.grid_propagate(False)
+
+        ttk.Label(rail, text="PHOTO", style="Section.TLabel").pack(anchor="w")
+        source_row = ttk.Frame(rail, style="Panel.TFrame")
+        source_row.pack(fill="x", pady=(8, 8))
+        source_row.columnconfigure(0, weight=1)
+        source_row.columnconfigure(1, weight=1)
+        ttk.Button(source_row, text="Open photo", style="Ghost.TButton",
+                   command=self.open_image).grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        ttk.Button(source_row, text="Paste", style="Ghost.TButton",
+                   command=self.paste_image).grid(row=0, column=1, sticky="ew", padx=(4, 0))
+        self.file_label = ttk.Label(rail, text="No photo selected\nor drag one / Ctrl+V",
+                                    style="Hint.TLabel", wraplength=240, justify="left")
+        self.file_label.pack(anchor="w")
+
+        ttk.Separator(rail, orient="horizontal", style="Line.TSeparator").pack(fill="x", pady=10)
+
+        ttk.Label(rail, text="ACTION", style="Section.TLabel").pack(anchor="w")
+        self.analyze_btn = ttk.Button(rail, text="Analyze photo", style="Accent.TButton",
+                                      command=self.analyze, state="disabled")
+        self.analyze_btn.pack(fill="x", pady=(8, 0))
+
+        ttk.Separator(rail, orient="horizontal", style="Line.TSeparator").pack(fill="x", pady=10)
+
+        ttk.Label(rail, text="SETTINGS", style="Section.TLabel").pack(anchor="w")
+        ttk.Label(rail, text="Mode", style="Field.TLabel").pack(anchor="w", pady=(10, 4))
         self.mode = tk.StringVar(value=next(iter(CHOICES)))
-        ttk.Combobox(bar, textvariable=self.mode, values=list(CHOICES),
-                     state="readonly", width=40).pack(side="left", padx=(6, 16))
+        ttk.Combobox(rail, textvariable=self.mode, values=list(CHOICES),
+                     state="readonly").pack(fill="x")
 
-        ttk.Label(bar, text="Confidence:").pack(side="left")
+        row = ttk.Frame(rail, style="Panel.TFrame")
+        row.pack(fill="x", pady=(14, 4))
+        ttk.Label(row, text="Confidence", style="Field.TLabel").pack(side="left")
+        self.conf_label = ttk.Label(row, text="0.25", style="Value.TLabel")
+        self.conf_label.pack(side="right")
+
         self.conf = tk.DoubleVar(value=0.25)
-        ttk.Scale(bar, from_=0.05, to=0.9, variable=self.conf, length=130).pack(side="left", padx=6)
-        self.conf_label = ttk.Label(bar, text="0.25", width=5)
-        self.conf_label.pack(side="left")
+        ttk.Scale(rail, from_=0.05, to=0.9, variable=self.conf,
+                  style="Accent.Horizontal.TScale").pack(fill="x")
         self.conf.trace_add("write", lambda *_: self.conf_label.configure(text=f"{self.conf.get():.2f}"))
 
-        body = ttk.Panedwindow(self.root, orient="horizontal")
-        body.pack(fill="both", expand=True, padx=12, pady=(0, 8))
+        ttk.Separator(rail, orient="horizontal", style="Line.TSeparator").pack(fill="x", pady=10)
+        ttk.Label(rail, text="MODELS", style="Section.TLabel").pack(anchor="w")
+        for name, weight in (("Mangosteen ripeness", MANGOSTEEN), ("Rambutan", RAMBUTAN),
+                             ("Avocado disease", AVOCADO), ("Fruit identity", IDENTITY)):
+            ready = (ROOT / weight).exists()
+            row = ttk.Frame(rail, style="Panel.TFrame")
+            row.pack(fill="x", pady=(6, 0))
+            tk.Label(row, text="●", bg=PANEL, fg=OK if ready else "#5d6270",
+                     font=("Segoe UI", 8)).pack(side="left")
+            ttk.Label(row, text=name, style="Hint.TLabel").pack(side="left", padx=(7, 0))
+            ttk.Label(row, text="ready" if ready else "missing", style="Hint.TLabel",
+                      foreground=OK if ready else WARN).pack(side="right")
 
-        left = ttk.Frame(body)
-        self.canvas = tk.Canvas(left, bg="#e9e9ee", highlightthickness=0)
-        self.canvas.pack(fill="both", expand=True)
-        body.add(left, weight=4)
+    def _build_stage(self, body):
+        stage = tk.Frame(body, bg=BORDER, bd=0, highlightthickness=0)
+        stage.grid(row=0, column=1, sticky="nsew")
+        self.stage = stage
+        self.canvas = tk.Canvas(stage, bg=CANVAS_BG, highlightthickness=0, bd=0)
+        self.canvas.pack(fill="both", expand=True, padx=1, pady=1)
+        self.canvas.bind("<Configure>", self._on_resize)
 
-        right = ttk.Frame(body, padding=(12, 4))
-        ttk.Label(right, text="What the model sees", font=("Segoe UI", 11, "bold")).pack(anchor="w")
-        self.text = tk.Text(right, width=38, wrap="word", relief="flat", bg="#ffffff",
-                            font=("Segoe UI", 10), padx=10, pady=8, state="disabled")
-        self.text.pack(fill="both", expand=True, pady=(6, 0))
-        self.text.tag_configure("headline", font=("Segoe UI", 12, "bold"), spacing3=6,
-                                spacing1=6)
-        self.text.tag_configure("muted", foreground="#6b6b74")
-        self.text.tag_configure("warn", foreground="#a8500a")
+    def _build_results(self, body):
+        panel = ttk.Frame(body, style="Panel.TFrame", padding=(16, 14), width=392)
+        panel.grid(row=0, column=2, sticky="nse", padx=(14, 0))
+        panel.grid_propagate(False)
+
+        head = ttk.Frame(panel, style="Panel.TFrame")
+        head.pack(fill="x")
+        ttk.Label(head, text="RESULTS", style="Section.TLabel").pack(side="left")
+        self.count = tk.StringVar(value="idle")
+        ttk.Label(head, textvariable=self.count, style="Count.TLabel").pack(side="right")
+
+        self.text = tk.Text(panel, width=36, wrap="word", relief="flat", bd=0,
+                            highlightthickness=0, bg="#10141c", fg="#dcdae4",
+                            insertbackground=TEXT, selectbackground=ACCENT,
+                            font=("Segoe UI", 10), padx=14, pady=12, state="disabled")
+        scroll = ttk.Scrollbar(panel, orient="vertical", command=self.text.yview)
+        self.text.configure(yscrollcommand=scroll.set)
+        scroll.pack(side="right", fill="y", pady=(12, 0))
+        self.text.pack(side="left", fill="both", expand=True, pady=(12, 0))
+
+        self.text.tag_configure("headline", font=("Segoe UI Semibold", 12),
+                                foreground="#ffffff", spacing1=10, spacing3=6)
+        self.text.tag_configure("muted", foreground=MUTED)
+        self.text.tag_configure("warn", foreground=WARN)
         for fruit, color in COLORS.items():
-            self.text.tag_configure(fruit.title(), foreground="#%02x%02x%02x" % color,
+            self.text.tag_configure(fruit.title(), foreground=_hex(color),
                                     font=("Segoe UI", 10, "bold"))
-        body.add(right, weight=1)
 
+    def _build_statusbar(self):
+        bar = ttk.Frame(self.root, style="Header.TFrame", padding=(20, 9))
+        bar.pack(side="bottom", fill="x")
+        self.dot = tk.Label(bar, text="●", bg=HEADER, fg="#5d6270", font=("Segoe UI", 10))
+        self.dot.pack(side="left")
         self.status = tk.StringVar(value="Open an image to begin.")
-        ttk.Label(self.root, textvariable=self.status, padding=(14, 0, 14, 10),
-                  foreground="#4a4a52").pack(side="bottom", fill="x")
-
-        self._write(["Open a photo, then press Analyze.\n\n",
-                     ("The model says which fruit it is (" + ", ".join(f.lower() for f in self.fruits)
-                      + ") and what state it is in - ripeness grade, peel, or disease.", "muted")])
+        ttk.Label(bar, textvariable=self.status, style="Status.TLabel").pack(side="left", padx=(8, 0))
+        ttk.Label(bar, text="No uploads · weights load from results/",
+                  style="Status.TLabel").pack(side="right")
 
     # ------------------------------------------------------------- helpers
+    def _state(self, kind: str):
+        self.dot.configure(fg={"idle": "#5d6270", "run": WARN,
+                               "ok": OK, "error": ERROR}.get(kind, MUTED))
+
     def _write(self, chunks):
         self.text.configure(state="normal")
         self.text.delete("1.0", "end")
@@ -272,45 +493,135 @@ class FruitInspector:
                 self.text.insert("end", chunk)
         self.text.configure(state="disabled")
 
+    def _show_empty(self):
+        self.canvas.delete("all")
+        w = max(self.canvas.winfo_width(), 320)
+        h = max(self.canvas.winfo_height(), 240)
+        self.canvas.create_text(w / 2, h / 2 - 14, text="No photo loaded",
+                                fill="#4a4f5c", font=("Segoe UI Semibold", 15))
+        self.canvas.create_text(w / 2, h / 2 + 16, text="Open a photo, then press Analyze",
+                                fill="#3a3e49", font=("Segoe UI", 10))
+
     def _show_image(self, pil: Image.Image):
         self.canvas.update_idletasks()
-        shown = render(pil, self.found, self.canvas.winfo_width() - 4, self.canvas.winfo_height() - 4)
+        shown = render(pil, self.found, self.canvas.winfo_width() - 24,
+                       self.canvas.winfo_height() - 24)
         self.photo = ImageTk.PhotoImage(shown)
         self.canvas.delete("all")
-        self.canvas.create_image(self.canvas.winfo_width() // 2, self.canvas.winfo_height() // 2,
-                                 image=self.photo)
+        self.canvas.create_image(self.canvas.winfo_width() // 2,
+                                 self.canvas.winfo_height() // 2, image=self.photo)
+
+    def _on_resize(self, _event=None):
+        if self._resize_job is not None:
+            self.root.after_cancel(self._resize_job)
+        self._resize_job = self.root.after(140, self._redraw)
+
+    def _redraw(self):
+        self._resize_job = None
+        if self.image is None:
+            self._show_empty()
+        else:
+            self._show_image(self.image)
 
     # -------------------------------------------------------------- actions
     def open_image(self):
         path = filedialog.askopenfilename(
             title="Choose a photo",
             filetypes=[("Images", "*.jpg *.jpeg *.png *.bmp *.webp"), ("All files", "*.*")])
-        if not path:
-            return
+        if path:
+            self.load_image(path)
+
+    def load_image(self, path):
+        """Load a photo from disk (dialog, drop or clipboard file list)."""
         try:
-            self.image = Image.open(path).convert("RGB")
+            self._adopt(Image.open(path), Path(path))
         except Exception as exc:                              # noqa: BLE001
             self.status.set(f"Could not open that file: {exc}")
+            self._state("error")
+
+    def paste_image(self):
+        """Adopt an image (or image file) from the Windows clipboard."""
+        try:
+            clip = ImageGrab.grabclipboard()
+        except Exception as exc:                              # noqa: BLE001
+            self.status.set(f"Could not read the clipboard: {exc}")
+            self._state("error")
             return
-        self.image_path = Path(path)
+
+        if clip is None:
+            self.status.set("The clipboard has no image. Copy a photo or screenshot first.")
+            self._state("error")
+            return
+        if isinstance(clip, list):
+            for name in clip:
+                p = Path(name)
+                if p.suffix.lower() in IMAGE_EXTS and p.is_file():
+                    self.load_image(str(p))
+                    return
+            self.status.set("The clipboard holds files, but none of them is an image.")
+            self._state("error")
+            return
+        self._adopt(clip, None)
+
+    def _adopt(self, img: Image.Image, path: Path | None):
+        """Show img and make it the current photo (path is None for pastes)."""
+        self.image = img.convert("RGB")
+        self.image_path = path
         self.found = []
         self._show_image(self.image)
-        self.analyze_btn.configure(state="normal")
-        self.status.set(f"{self.image_path.name} - {self.image.width}x{self.image.height} px. "
-                        f"Press Analyze.")
-        self._write(["Ready to analyze this photo.\n\n", "Press Analyze to run the model.", "muted"])
+        self.analyze_btn.configure(state="normal", text="Analyze photo")
+        self.count.set("ready")
+        if path is None:
+            self.file_label.configure(text=f"From clipboard\n{self.image.width} x {self.image.height} px")
+            self.status.set("Pasted image. Press Analyze.")
+        else:
+            self.file_label.configure(text=f"{path.name}\n{self.image.width} x {self.image.height} px")
+            self.status.set(f"Loaded {path.name}. Press Analyze.")
+        self._state("idle")
+        self._write([("Ready to analyze this photo.\n\n", "headline"),
+                     ("Pick a mode on the left, then press Analyze.", "muted")])
+
+    def _enable_dnd(self):
+        """Accept files dragged from Explorer, when TkDND is available."""
+        if not HAVE_DND or not hasattr(self.root, "drop_target_register"):
+            return
+        try:
+            self.root.drop_target_register(DND_FILES)
+            self.root.dnd_bind("<<Drop>>", self._on_drop)
+            self.root.dnd_bind("<<DropEnter>>", lambda _e: self.stage.configure(bg=ACCENT))
+            self.root.dnd_bind("<<DropLeave>>", lambda _e: self.stage.configure(bg=BORDER))
+        except Exception:                                     # noqa: BLE001
+            pass
+
+    def _on_drop(self, event):
+        self.stage.configure(bg=BORDER)
+        try:
+            items = self.root.tk.splitlist(event.data)       # handles quoted paths
+        except Exception:                                     # noqa: BLE001
+            items = [event.data]
+        for item in items:
+            p = Path(str(item))
+            if p.suffix.lower() in IMAGE_EXTS:
+                self.load_image(str(p))
+                return
+        self.status.set("Drop an image file (jpg, png, bmp, webp).")
+        self._state("error")
 
     def analyze(self):
         if self.image is None or self.image_path is None or self.is_running:
             return
         choice = CHOICES[self.mode.get()]
         conf = round(self.conf.get(), 2)
+        self._run_image = self.image                 # ignore results if the photo is replaced
+        image_path = self.image_path
         self._busy(True)
+        self.count.set("running")
         self.status.set("Analyzing... (first run also loads the models, this can take a few seconds)")
+        self._state("run")
 
         def work():
             try:
-                result = analyze_photo(self.image_path, self.image, choice, conf)
+                result = analyze_photo(image_path, self.image, choice, conf)
                 err = None
             except Exception as exc:                          # noqa: BLE001
                 result, err = None, exc
@@ -320,15 +631,21 @@ class FruitInspector:
 
     def _busy(self, busy: bool):
         self.is_running = busy
-        self.analyze_btn.configure(state="disabled" if busy else "normal")
+        self.analyze_btn.configure(state="disabled" if busy else "normal",
+                                   text="Analyzing..." if busy else "Analyze photo")
 
     def _done(self, result, err):
         self._busy(False)
+        if getattr(self, "_run_image", self.image) is not self.image:
+            return                                   # a different photo was loaded meanwhile
         if err is not None:
+            self.count.set("error")
             self.status.set("Analysis failed.")
-            self._write(["Could not run the model.\n\n", f"{type(err).__name__}: {err}\n", "warn",
-                         "\nIf the weights in results/ are being re-trained right now, switch to "
-                         "another mode or try again when training finishes.", "muted"])
+            self._state("error")
+            self._write([("Could not run the model.\n\n", "headline"),
+                         (f"{type(err).__name__}: {err}\n", "warn"),
+                         ("\nIf the weights in results/ are being re-trained right now, switch to "
+                          "another mode or try again when training finishes.", "muted")])
             return
 
         found, guess, guess_p, probs = result
@@ -347,7 +664,9 @@ class FruitInspector:
                                + ")\n", "muted"))
 
         if not found:
+            self.count.set("none")
             self.status.set("No fruit located in this photo.")
+            self._state("ok")
             chunks += [("No individual fruit located\n", "headline"),
                        ("The photo is recognised, but no single fruit could be outlined. Try a "
                         "closer photo where the fruit fills more of the frame, a sharper picture, "
@@ -360,6 +679,8 @@ class FruitInspector:
         for *_, fruit, state in found:
             counts[(fruit, state)] = counts.get((fruit, state), 0) + 1
 
+        self.count.set(f"{len(found)} found")
+        self._state("ok")
         if len(found) == 1:
             fruit, state = found[0][5], found[0][6]
             headline = fruit if not state else f"{fruit} - {state}"
@@ -396,11 +717,7 @@ def main():
     except Exception:                      # noqa: BLE001
         pass
 
-    root = tk.Tk()
-    try:
-        ttk.Style(root).theme_use("vista")
-    except tk.TclError:
-        pass
+    root = TkinterDnD.Tk() if HAVE_DND else tk.Tk()
     FruitInspector(root)
     root.mainloop()
 

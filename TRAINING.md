@@ -54,9 +54,11 @@ python 02_prepare.py --model ripeness --fruit mangosteen --out prepared_mangoste
 python 03_train_detect.py --data prepared_mangosteen/detection/data.yaml --epochs 40 --batch 4 --imgsz 512 --name mangosteen_yolov8n
 ```
 
-The run in `results/mangosteen_yolov8n/` was stopped at epoch 26/40, so it has **no final test
-pass**; its `test_metrics.json` was written by an older, different checkpoint and must not be
-quoted. Re-run to completion before reporting mangosteen numbers.
+Completed 40/40: **mAP50 0.9266, mAP50-95 0.7505** (test; P 0.948, R 0.862, 505 test images).
+The first attempt stopped at epoch 26; it was finished with
+`python 03_train_detect.py --resume --name mangosteen_yolov8n --data prepared_mangosteen/detection/data.yaml`,
+which restores the saved schedule and continues the remaining 14 epochs. Always pass `--data` on a
+resume: the final test pass uses it, and its default points at the old `prepared/detection/data.yaml`.
 
 ### 4. Disease / ripeness classifier (MobileNetV2)
 
