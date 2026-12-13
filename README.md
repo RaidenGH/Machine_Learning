@@ -103,6 +103,22 @@ runs both and puts the two labels on one box, e.g. "Ripe, Grade Export
 Mangosteen 90%". Two trained YOLO models cannot be merged into one file, so they
 stay separate and run together.
 
+## Portable Windows app
+```
+python build_app.py
+```
+This makes `dist/MangosteenInspector/`. Copy that folder to any Windows PC and
+double-click `MangosteenInspector.exe`. No Python and no install step is needed.
+The folder holds the models in `results/`, so you can swap a `best.pt` and the
+app picks it up on the next start.
+
+It is a folder, not one file, on purpose: torch with CUDA and the CV libraries
+are about 5 GB, and a single-file build must unpack all of it into a temp folder
+on every start. The folder is about 5 GB; it runs on another PC without Python.
+The build ends with a self check: it runs
+`MangosteenInspector.exe --check`, which loads all six models and writes
+`dist/MangosteenInspector/check.txt`.
+
 **Weight initialisation.** Detection starts from the COCO-pretrained
 `yolov8n.pt` (fast convergence). Add `--model yolov8n.yaml` to
 `03_train_detect.py` to train from randomly initialised weights instead - fully

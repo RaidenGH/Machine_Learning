@@ -16,6 +16,7 @@ Everything runs locally with the weights already trained in results/.
 """
 from __future__ import annotations
 
+import sys
 import threading
 from pathlib import Path
 
@@ -35,7 +36,10 @@ except Exception:                          # noqa: BLE001 - stay usable without 
     DND_FILES = TkinterDnD = None
     HAVE_DND = False
 
-ROOT = Path(__file__).resolve().parent
+# A PyInstaller build runs from a one-folder bundle: the weights sit in
+# results/ next to the .exe, so the folder can be copied and run as it is.
+ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) \
+    else Path(__file__).resolve().parent
 
 MULTI = "results/fruits_ripeness2/weights/best.pt"      # legacy 5-class fallback only
 RAMBUTAN = "results/rambutan_detect/weights/best.pt"    # rambutan / rambutan-peel
@@ -772,6 +776,43 @@ class FruitInspector:
         self._write(chunks)
 
 
+def self_check() -> int:
+    """`--check`: load every model and write check.txt next to the app.
+
+    The build script runs this on the packaged .exe, so a broken bundle shows
+    up as a file instead of a window that never opens.
+    """
+    lines, ok = [], True
+    for name, weight in (("mangosteen ripeness", MANGOSTEEN),
+                         ("mangosteen grade", MANGOSTEEN_GRADE),
+                         ("rambutan", RAMBUTAN), ("avocado", AVOCADO),
+                         ("stone / hand", OTHER)):
+        try:
+            model = get_detector(weight)
+            lines.append(f"ok    {name:<20} {len(model.names)} classes  {weight}")
+        except Exception as exc:                   # noqa: BLE001 - report, do not crash
+            ok = False
+            lines.append(f"FAIL  {name:<20} {exc!r}")
+    try:
+        _, classes = get_identity()
+        lines.append(f"ok    {'identity':<20} {len(classes)} classes  {IDENTITY}")
+    except Exception as exc:                       # noqa: BLE001
+        ok = False
+        lines.append(f"FAIL  {'identity':<20} {exc!r}")
+    try:
+        model = get_detector(MANGOSTEEN_GRADE)
+        blank = Image.new("RGB", (320, 320), "white")
+        model.predict(source=blank, conf=0.25, imgsz=320, verbose=False)
+        lines.append("ok    inference           one blank image through the grade detector")
+    except Exception as exc:                       # noqa: BLE001
+        ok = False
+        lines.append(f"FAIL  inference           {exc!r}")
+    lines.append(f"root {ROOT}")
+    lines.append(f"python {sys.version.split()[0]}  frozen={getattr(sys, 'frozen', False)}")
+    (ROOT / "check.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return 0 if ok else 1
+
+
 def main():
     try:                                   # crisp text on high-DPI Windows screens
         from ctypes import windll
@@ -786,4 +827,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if "--check" in sys.argv:
+        raise SystemExit(self_check())
     main()

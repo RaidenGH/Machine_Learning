@@ -17,6 +17,11 @@ Mangosteen1/
 prepared/
 prepared_*/
 
+# ---- Packaged app (built by build_app.py) ----
+dist/
+build/
+*.spec
+
 # ---- Training outputs & weights ----
 results/
 runs/

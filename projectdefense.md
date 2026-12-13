@@ -7,11 +7,16 @@ from the artifact files in this checkout (`prepared*/summary.json`, `results/aud
 `results/**/results.csv`, `results/**/test_metrics.json`, `results/**/test_report.txt`, training
 logs) — not copied from prose.
 
-> **Read this first.** All four models now have completed, trustworthy held-out test results:
-> rambutan and avocado (40/40 epochs), the 3-fruit identity classifier (10 epochs), and the
-> **mangosteen detector, whose interrupted run was resumed and finished 40/40 on 10 December 2026**
-> with a fresh test pass. Every number in this document is verified against files on disk (§12);
-> the mangosteen figures quoted here come from the new `test_metrics.json`, not the stale one.
+> **Read this first.** Six models now have completed, trustworthy held-out test results:
+> mangosteen ripeness (40/40), **mangosteen grade (60/60, trained on the new `Mangosteen1` photos
+> only)**, rambutan (40/40), avocado (40/40), **stone / hand ground truth (60/60)** and the
+> **5-class identity classifier (10/10)**. A planned 5-class mangosteen run that mixed the old and
+> the new data was stopped on purpose at epoch 3; the old ripeness model was never touched.
+> Every number in this document is verified against files on disk (§12).
+>
+> The desktop demo is also packaged as a portable Windows folder
+> (`dist/MangosteenInspector/`, built by `build_app.py`): models load and one inference runs inside
+> the packaged `.exe` (its own `--check` report). The window itself was not opened by the build.
 
 ---
 
@@ -21,12 +26,15 @@ logs) — not copied from prose.
 |---|---|---|---|---|
 | Rambutan detector (2 classes) | `results/rambutan_detect/` | 40/40 | P 0.9457 · R 0.8614 · mAP50 **0.9024** · mAP50-95 **0.8542** | ✅ complete |
 | Avocado disease detector (5 classes) | `results/avocado_detect/` | 40/40 | P 0.7595 · R 0.7381 · mAP50 **0.7913** · mAP50-95 **0.5359** | ✅ complete |
-| Fruit-identity classifier (3 classes) | `results/fruit_id/` | 10/10 | accuracy **0.994** · macro F1 0.991 | ✅ complete |
+| Fruit-identity classifier (5 classes) | `results/fruit_id/` | 10/10 | accuracy **0.985** · macro F1 0.982 | ✅ complete |
 | Mangosteen ripeness detector (2 classes) | `results/mangosteen_yolov8n/` | 40/40 | P 0.9475 · R 0.8615 · mAP50 **0.9266** · mAP50-95 **0.7505** | ✅ complete |
+| Mangosteen grade detector (3 classes) | `results/mangosteen_grade_only/` | 60/60 | P 0.9219 · R 0.9563 · mAP50 **0.9730** · mAP50-95 **0.7441** | ✅ complete |
+| Stone / hand detector (2 classes) | `results/other_detect/` | 60/60 | P 0.8616 · R 0.6000 · mAP50 **0.6114** · mAP50-95 **0.4947** | ✅ complete (4 stone test images) |
 | Legacy multi-fruit detector (on-disk evidence) | `results/fruits_ripeness2/` | 40/40 | P 0.8374 · R 0.8080 · mAP50 0.8838 · mAP50-95 0.6901 | no longer used by the GUI; kept on disk, lychee output suppressed |
 
 Desktop demo: `python 06_gui.py` (Tkinter, local only, dark inspector UI, drag-and-drop and
-clipboard input — §3.5).
+clipboard input — §3.5), or the packaged folder `dist/MangosteenInspector/MangosteenInspector.exe`
+(no Python needed on the target PC).
 
 ---
 
@@ -36,16 +44,19 @@ Manual post-harvest inspection of tropical fruit is slow, subjective and inconsi
 builds a **single configuration-driven pipeline** that ingests heterogeneous fruit datasets, performs
 **scene-aware, leakage-free splitting**, crops every annotated fruit, trains **YOLOv8n detectors** and
 **MobileNetV2 transfer-learning classifiers**, and reports standard detection and classification
-metrics. It is demonstrated on three fruits — **mangosteen (ripeness), rambutan (whole fruit vs.
-peel) and avocado (five post-harvest diseases)** — covering 19,754 images and 29,444 annotated boxes.
-Completed held-out results are **mangosteen mAP50 0.9266** (mAP50-95 0.7505), **rambutan mAP50
-0.9024** (mAP50-95 0.8542), **avocado mAP50 0.7913** (mAP50-95 0.5359), and a **3-fruit identity
-classifier at 99.4 % accuracy** that routes each photo to the matching detector. The
-engineering claim is **reuse**: adding a fruit means editing a YAML entry, not writing a new model.
+metrics. It is demonstrated on three fruits — **mangosteen (ripeness and market grade), rambutan
+(whole fruit vs. peel) and avocado (five post-harvest diseases)** — plus **stone and hand as
+ground-truth negatives**, covering 20,247 images and 30,421 annotated boxes. Completed held-out
+results are **mangosteen ripeness mAP50 0.9266** (mAP50-95 0.7505), **mangosteen grade mAP50
+0.9730** (mAP50-95 0.7441, on 200 new photos), **rambutan mAP50 0.9024** (mAP50-95 0.8542),
+**avocado mAP50 0.7913** (mAP50-95 0.5359), **stone / hand mAP50 0.6114** (mAP50-95 0.4947, small
+test split), and a **5-class identity classifier at 98.5 % accuracy** that routes each photo to the
+matching detector. The engineering claim is **reuse**: adding a fruit means editing a YAML entry,
+not writing a new model.
 
 **One-sentence contribution.** A reusable, declarative pipeline that turns any YOLO-format fruit
 dataset into a leakage-free detection task whose class names carry the graded state, demonstrated on
-three fruits with one codebase and an interactive local demo.
+three fruits with one codebase, an interactive local demo and a portable Windows build.
 
 ---
 
@@ -82,7 +93,7 @@ inflates reported accuracy.
 
 ## 3. System architecture
 
-### 3.1 Scripts (8 Python files + 1 YAML registry)
+### 3.1 Scripts (9 Python files + 1 YAML registry)
 
 | File | Role | Key behaviour |
 |---|---|---|
@@ -95,6 +106,7 @@ inflates reported accuracy.
 | `05_predict.py` | CLI inference | `--mode classify` (softmax) or `--mode detect` (annotated image); hides retired classes |
 | `06_gui.py` | Desktop demo | Tkinter inspector: file dialog, drag-and-drop, clipboard paste, Auto detector routing, annotated boxes, results panel |
 | `merge_to_fruit_id.py` | Identity-set builder | collapses `<fruit>_<state>` folders into `<fruit>` classes, with train/eval caps and aliases |
+| `build_app.py` | Packager | PyInstaller one-folder build of `06_gui.py`, copies the weights into `dist/MangosteenInspector/results/`, then runs the packaged app with `--check` |
 
 ### 3.2 Data flow
 
@@ -220,10 +232,25 @@ clipboard paste still work, and only OS drag-and-drop is unavailable.
 
 | Mode | Detector used | Notes |
 |---|---|---|
-| `Auto (fruit + state)` | identity classifier → matching detector | `mangosteen` → `results/mangosteen_yolov8n/`; `rambutan` → `rambutan_detect`; `avocado` → `avocado_detect`; the legacy `fruits_ripeness2` weights are only a fallback |
+| `Auto (fruit + state)` | identity classifier → matching detector | `mangosteen` → **both** mangosteen models (`mangosteen_yolov8n` for ripe/unripe, `mangosteen_grade_only` for export/develop/steam); `rambutan` → `rambutan_detect`; `avocado` → `avocado_detect`; `stone` / `hand` → `other_detect`, reported as not fruit; the legacy `fruits_ripeness2` weights are only a fallback |
 | `Mangosteen ripeness` | `results/mangosteen_yolov8n/` | explicit mode, no identity step |
 | `Rambutan only` | `results/rambutan_detect/` | |
 | `Avocado disease` | `results/avocado_detect/` | offered only when its weights exist |
+
+Stone and hand are **not** a GUI mode and do not appear in the fruit chips. They are training ground
+truth: the identity model has both classes, so a stone on the table is named `Stone` instead of being
+forced into a fruit class, and Auto then sends it to the `other_detect` boxes rather than to a fruit
+detector.
+
+Two mangosteen models run on one photo. Their boxes are merged: two boxes with IoU ≥ 0.5 become one
+box whose label holds both states, e.g. "Ripe, Grade Export Mangosteen 90%". Two trained YOLO
+checkpoints cannot be merged into one weight file, so they stay separate and run together.
+
+The identity classifier is trained on **tight single-fruit crops**, so a full photo of a pile does
+not match its training distribution. `identify()` therefore reads the photo plus nine overlapping
+windows and keeps the best score per fruit. Measured on the new test photos, whole-photo reading
+failed (mangosteen read as hand or avocado, mangosteen probability 0.00) while the windowed read
+named 6/6 mangosteen photos, 4/4 stone photos and 4/4 hand photos correctly.
 
 Inference settings: `imgsz=640`, confidence from the slider, YOLO defaults otherwise. If the fruit is
 recognised but its detector file is missing, the photo is still named and the result says no
@@ -246,6 +273,14 @@ with `lychee`, so it is never drawn, named or counted. The current identity mode
 - Model readiness in the rail reflects actual files on disk; the Avocado mode appears only when its
   weights exist.
 
+**Portable build.** `python build_app.py` produces `dist/MangosteenInspector/`, a one-folder
+PyInstaller bundle (about 5 GB, of which 4 GB is torch with CUDA). The weights are copied to
+`results/` inside that folder, and the app resolves its model paths next to the `.exe` when
+`sys.frozen` is set, so a `best.pt` can be swapped without a rebuild. The build ends by running
+`MangosteenInspector.exe --check`, which loads all six models, runs one inference on a blank image
+and writes `check.txt`; a failure stops the build. A single-file `.exe` was rejected: it would
+unpack 5 GB into a temp folder on every start.
+
 ---
 
 ## 4. Datasets
@@ -257,7 +292,10 @@ with `lychee`, so it is never drawn, named or counted. The current identity mode
 | Mangosteen | 12,217 | 18,232 (ripe 12,445; unripe 5,787) | 2: ripe / unripe | 10,685 / 1,027 / 505 (inherited) | Roboflow `trunghaidn/mangosteen-9lgvd` | CC BY 4.0 |
 | Rambutan (merged) | 647 | 911 (rambutan 629; peel 282) | 2: rambutan / rambutan-peel | 519 / 63 / 65 (inherited) | `tes-4ynfo/deteksi-rambutan` (20) + `vietnamese-fruit-dectection-xi3gb/rambutan-detection-single-object` (627) | CC BY 4.0 |
 | Avocado | 6,890 | 10,301 (anthracnose 3,492; cercospora spot 2,727; healthy 2,897; stem-end rot 21; sunblotch 1,164) | 5 diseases | 6,081 / 541 / 268 (inherited) | Roboflow `yaiinternsproject/avocado-foo4c` v1 | CC BY 4.0 |
-| **Total** | **19,754** | **29,444** | | | | |
+| Mangosteen grade | 200 | 527 (export 102; develop 149; steam 276) | 3 grades | 140 / 40 / 20 (inherited) | Roboflow `sate/mangosteen-enucg` v1 | CC BY 4.0 |
+| Stones | 113 | 270 | 1: stone | re-split by scene (84 / 25 / 4 prepared) | Roboflow `college-fyp/stones-b5ass` (28) + `arman-936uu/stone-myibp` (85) | CC BY 4.0 |
+| Hand | 180 | 180 (polygons converted to boxes) | 1: hand | re-split by scene (159 / 15 / 6 prepared) | Roboflow `ground-detection-q5qpv/hand-l1nc9` | CC BY 4.0 |
+| **Total** | **20,247** | **30,421** | | | | |
 
 Counts verified on disk with `01_audit.py` (`results/audit.csv`).
 
@@ -302,6 +340,9 @@ Report the class as "insufficient data" rather than inventing a number.
 | mangosteen | 0 / 1 | `mangosteen_ripe` / `mangosteen_unripe` |
 | rambutan_detect | 0 / 1 | `rambutan_detect_rambutan` / `rambutan_detect_rambutan-peel` |
 | avocado | 0 / 1 / 2 / 3 / 4 | `avocado_anthracnose` / `avocado_cercospora-spot` / `avocado_healthy` / `avocado_stem-end-rot` / `avocado_sunblotch` |
+| mangosteen_grade | 0 / 1 / 2 | `mangosteen_grade_export` / `mangosteen_grade_develop` / `mangosteen_grade_steam` |
+| stones | 0 | `stone_detect` |
+| hand | 0 | `hand_detect` |
 
 **The same raw id means different things in different datasets** (id 0 is `ripe` for mangosteen but
 `anthracnose` for avocado). Mappings were confirmed visually on
@@ -326,6 +367,8 @@ Report the class as "insufficient data" rather than inventing a number.
 | `prepared_mangosteen/` | ripeness | 2 | 10,685 / 1,027 / 505 | **18,174** (ripe 12,390; unripe 5,784) |
 | `prepared_rambutan_detect/` | rambutan-detect | 2 | 519 / 63 / 65 | **911** (rambutan 629; peel 282) |
 | `prepared_avocado/` | avocado-detect | 5 | 6,081 / 541 / 268 | **10,290** (anthracnose 3,491; cercospora 2,727; healthy 2,896; sunblotch 1,155; stem-end-rot 21) |
+| `prepared_other/` | other-detect | 2 | stone 84 / 25 / 4 + hand 159 / 15 / 6 | **449** (stone 269; hand 180) |
+| `prepared_mangosteen_grade/` | ripeness (grade) | 3 | 140 / 40 / 20 | 0 (detection only, `--no-crops`) |
 
 `skipped_boxes` is empty in every prepared set — no annotation was silently dropped. The small
 box-vs-crop differences come from the 24 px minimum crop size.
@@ -335,14 +378,17 @@ box-vs-crop differences come from the 24 px minimum crop size.
 Built by merging the three prepared classification folders, collapsing states into fruits
 (`rambutan_detect` aliased to `rambutan`), then capping:
 
-| Split | avocado | mangosteen | rambutan | Total |
-|---|---|---|---|---|
-| train (cap 1,500/fruit) | 1,500 | 1,500 | 753 | **3,753** |
-| val (cap 400/fruit) | 400 | 400 | 75 | **875** |
-| test (cap 400/fruit) | 376 | 400 | 83 | **859** |
+| Split | avocado | mangosteen | rambutan | hand | stone | Total |
+|---|---|---|---|---|---|---|
+| train (cap 1,500/fruit) | 1,500 | 1,500 | 753 | 159 | 190 | **4,102** |
+| val (cap 400/fruit) | 400 | 400 | 75 | 15 | 59 | **949** |
+| test (cap 400/fruit) | 376 | 400 | 83 | 6 | 20 | **885** |
 
 Rambutan has only 753 train crops available (rambutan + rambutan-peel boxes from the 647-image
-dataset), which is why it is below the 1,500 cap. This small class is also the hardest (F1 0.982).
+dataset), which is why it is below the 1,500 cap. Hand and stone are small by nature (159 and 190
+train crops), and their test support is tiny (6 and 20 crops), so their per-class scores are noisy.
+Mangosteen now also draws on the 200 `Mangosteen1` photos; the new crops go into the `mangosteen`
+fruit class through the prefix split at the first `_`.
 
 ---
 
@@ -396,8 +442,10 @@ After training the script always evaluates `best.pt` once on `split='test'`, sav
 **Why hue is excluded from jitter** is a good defense answer: ripeness and disease expression are
 largely colour phenomena, so jittering hue would teach invariance to the very signal being graded.
 
-**Identity model specifics.** Same recipe, trained on `prepared_fruit_id` (3 classes). It exists only
-to choose a detector; it is not a grading model. Rebuild it whenever the fruit set changes.
+**Identity model specifics.** Same recipe, trained on `prepared_fruit_id` (5 classes: three fruits,
+stone and hand). It exists only to choose a detector; it is not a grading model. Rebuild it whenever
+the fruit set changes. At inference the GUI reads the photo plus nine overlapping windows and keeps
+the best score per class, because the model was trained on tight crops.
 
 ### 5.4 Evaluation methodology
 
@@ -407,6 +455,75 @@ to choose a detector; it is not a grading model. Rebuild it whenever the fruit s
   confusion matrix; best checkpoint by validation accuracy, single final test evaluation.
 - **Integrity:** scene/copy grouping, online-only augmentation, no test data in training.
 - **Reproducibility:** fixed seeds, deterministic flag, saved `args.yaml`, saved `results.csv`.
+
+### 5.5 What an epoch is, and how one is done
+
+**Epoch.** One epoch is **one complete pass over the whole training split**. If the split has 10,685
+images and every image is shown once, that is 1 epoch. `--epochs 40` means "show the training set 40
+times, in a different shuffled order each time". The model does not see the test images during any
+epoch.
+
+**Batch and iteration.** The encoder cannot hold all images at once, so an epoch is cut into
+**batches**. One batch is one **iteration** = one step of the optimiser = one small change of the
+weights.
+
+```
+iterations per epoch = number of training images / batch size
+```
+
+The real numbers of this project (from `args.yaml` and the run logs):
+
+| Run | Train images | Batch | Iterations per epoch | Epochs | Total iterations |
+|---|---|---|---|---|---|
+| Rambutan | 519 | 16 | 33 | 40 | 1,320 |
+| Mangosteen ripeness | 10,685 | 4 | 2,672 | 40 | 106,880 |
+| Avocado | 6,081 | 8 | 761 | 40 | 30,440 |
+| Stone / hand (stone+hand) | 243 | 4 | 61 | 60 | 3,660 |
+| Mangosteen grade | 140 | 4 | 35 | 60 | 2,100 |
+
+This table is also the answer to "why 40 epochs for one model and 60 for another": an epoch is not a
+fixed amount of learning, it is one pass over a specific dataset. 40 epochs of 2,672 iterations
+(106,880 updates) is a far longer training than 60 epochs of 35 iterations (2,100 updates).
+
+**Inside one iteration**, in order:
+
+1. Take the next batch of images (4 images). Ultralytics applies augmentation on the fly — flips, HSV
+   shift without hue, scale, mosaic — so no augmented copy is ever written to disk.
+2. **Forward pass:** the network predicts boxes, objectness and class scores for that batch.
+3. **Loss:** three parts are summed — `box_loss` (how far the predicted boxes are from the labels),
+   `cls_loss` (wrong class or wrong class confidence) and `dfl_loss` (fine box-edge quality). These
+   are the three loss columns in the training log and in `results.csv`.
+4. **Backward pass:** gradients of that loss with respect to every weight.
+5. **Optimiser step:** the weights move a small amount. Ultralytics picks the optimiser and learning
+   rate itself (`optimizer: auto`), starts high and lowers it over the run. AMP (FP16) is on.
+
+**After each epoch** the script runs the **validation split** (not the test split) and computes
+precision, recall, mAP50 and mAP50-95. Two files matter:
+
+- `weights/last.pt` — the state at the end of the current epoch, used by `--resume`.
+- `weights/best.pt` — a copy saved only when validation mAP50-95 improves. This is the file that is
+  tested at the end and shipped to the GUI.
+
+`results/<run>/results.csv` holds one line per epoch with those losses and validation metrics; that
+is what the curves in `results.png` are drawn from. A healthy run shows losses falling and mAP rising,
+then flattening.
+
+**Stopping.** `03_train_detect.py` passes `patience=30`: if validation mAP50-95 does not improve for
+30 epochs in a row, training stops early (early stopping) and keeps the best checkpoint. With 40–60
+epoch runs and patience 30, none of the runs here stopped early; the 40/40 and 60/60 statuses mean
+the full schedule ran. `close_mosaic: 10` turns mosaic augmentation off for the last 10 epochs, so the
+final epochs see normal, un-mosaiced images and the model settles on realistic scenes. Seed 42 and
+`deterministic: true` make the order and the augmentation repeatable.
+
+**After training, one test pass.** The script loads `best.pt` and calls `val(split='test')` **once**,
+which writes `test_metrics.json`. The test split is not used for any decision, so those numbers are
+the honest held-out ones quoted in §6. Training never ran longer than the reported epochs: the only
+interrupted run (mangosteen ripeness) was resumed from `last.pt`, which restores the epoch counter and
+the learning-rate schedule, so it is still one 40-epoch schedule.
+
+**On the classifier** (`04_train_classify.py`) the same idea applies: 1 epoch = one pass over all
+training crops, batch 32, with a frozen-backbone warm-up first and fine-tuning after; `best.pt` is
+chosen by validation accuracy and tested once.
 
 ---
 
@@ -443,8 +560,9 @@ Held-out test set, 505 images (`results/mangosteen_yolov8n/test_metrics.json`):
 Validation at epoch 40 reached P 0.944 / R 0.876 / mAP50 0.938 / mAP50-95 0.771 — also the best
 epoch by mAP50-95, so the checkpoint taken into the test pass is the strongest one. The val→test gap
 is about 0.01 mAP50, the smallest of the three detectors and consistent with a 505-image test split.
-Both the GUI's explicit "Mangosteen ripeness" mode and Auto now use these weights; the legacy
-multi-fruit checkpoint is no longer referenced by the app (§6.6).
+Both the GUI's explicit "Mangosteen ripeness" mode and Auto now use these weights, and Auto adds the
+grade model below (§6.6) to the same boxes; the legacy multi-fruit checkpoint is no longer referenced
+by the app (§6.8).
 
 ### 6.3 Avocado disease detector — YOLOv8n, 40 epochs ✅ complete
 
@@ -463,39 +581,101 @@ large val/test gap to explain here.
 
 ### 6.4 Fruit-identity classifier — MobileNetV2, 10 epochs ✅ complete
 
-Data: `prepared_fruit_id` (3 classes, 3,753 / 859 crops; §4.8). Same classification recipe as §5.3.
+Data: `prepared_fruit_id` (5 classes, 4,102 / 949 / 885 crops; §4.8). Same classification recipe as
+§5.3, 10 epochs.
 
-Held-out test set — 859 crops (`results/fruit_id/test_report.txt`):
+Held-out test set — 885 crops (`results/fruit_id/test_report.txt`):
 
 | Class | Precision | Recall | F1 | Support |
 |---|---|---|---|---|
-| avocado | 1.000 | 0.987 | 0.993 | 376 |
-| mangosteen | 0.995 | 1.000 | 0.998 | 400 |
-| rambutan | 0.965 | 1.000 | 0.982 | 83 |
-| **accuracy** | | | **0.994** | 859 |
-| macro avg | 0.987 | 0.996 | 0.991 | 859 |
+| avocado | 0.992 | 0.973 | 0.983 | 376 |
+| mangosteen | 0.985 | 0.993 | 0.989 | 400 |
+| rambutan | 0.976 | 1.000 | 0.988 | 83 |
+| hand | 1.000 | 1.000 | 1.000 | 6 |
+| stone | 0.909 | 1.000 | 0.952 | 20 |
+| **accuracy** | | | **0.985** | 885 |
+| macro avg | 0.973 | 0.993 | 0.982 | 885 |
+
+Hand and stone were added when the ground-truth folders arrived, so a photo of a stone on the table
+is named `Stone` instead of being forced into a fruit class. Their test support is small (6 and 20
+crops), which is why the stone F1 is the least stable number in the table.
 
 **Why this model exists.** A 30-image spot check showed the *previous* identity checkpoint (classes
 lychee/mangosteen/rambutan, no avocado) read avocado photos as mangosteen 27/30 and rambutan 3/30.
 Training a threshold for the avocado detector instead was ruled out: its top-box confidence on
 mangosteen negatives (median 0.757, max 0.831) was statistically indistinguishable from real avocado
-(median 0.772, min 0.143). The retrained 3-class identity model reaches 98.7 % recall on avocado
-test crops (371/376) at 100 % precision, so Auto routing is driven by a model that actually knows
-the avocado class.
+(median 0.772, min 0.143). The retrained identity model reaches 97.3 % recall on avocado test crops
+(366/376) at 99.2 % precision, so Auto routing is driven by a model that actually knows the avocado
+class.
 
-### 6.5 Summary table for the paper
+**Domain gap and the windowed read.** This accuracy is on tight dataset crops. On full photos of a
+pile, the same model scored mangosteen 0.00 and answered hand or avocado at 0.55–0.68, because the
+whole scene is outside its training distribution. `identify()` in the GUI now reads the photo plus
+nine overlapping windows and keeps the best score per fruit. Re-measured that way: 6/6 mangosteen
+photos, 4/4 stone photos, 4/4 hand photos named correctly, and the same photos produce the expected
+boxes (mangosteen grade + ripeness, stone, hand). The classifier weights did not change; only the
+input does.
+
+### 6.5 Stone / hand detector — YOLOv8n, 60 epochs ✅ complete
+
+Data: `prepared_other/detection` (2 classes, stone 84 / 25 / 4 + hand 159 / 15 / 6 images, 449
+crops). Recipe: batch 4, imgsz 512, workers 0, 60 epochs, run `other_detect`.
+
+Held-out test set (`results/other_detect/test_metrics.json`):
+
+| Precision | Recall | mAP50 | mAP50-95 |
+|---|---|---|---|
+| 0.8616 | 0.6000 | **0.6114** | **0.4947** |
+
+This is the weakest model of the six, and the reason is the data: the test split holds **4 stone
+images and 6 hand images**. Report it as a ground-truth helper, not as a result. On 5 new stone
+photos outside the dataset it found the stone in 4.
+
+Stone and hand are training ground truth only. They are not a GUI mode, they are not in the fruit
+chips, and the old "Stone & hand only" mode was removed. In Auto they still matter: when the
+identity model says `stone` or `hand`, the result is reported as **not fruit** instead of being
+named avocado or mangosteen.
+
+### 6.6 Mangosteen grade detector — YOLOv8n, 60 epochs ✅ complete
+
+Data: `prepared_mangosteen_grade/detection` — **only the 200 new `Mangosteen1` photos**
+(140 / 40 / 20, 527 boxes), classes export / develop / steam. Recipe: batch 4, imgsz 512, workers 0,
+60 epochs, run `mangosteen_grade_only`.
+
+Held-out test set — 20 images / 45 boxes (`results/mangosteen_grade_only/test_metrics.json`):
+
+| Precision | Recall | mAP50 | mAP50-95 |
+|---|---|---|---|
+| 0.9219 | 0.9563 | **0.9730** | **0.7441** |
+
+Per class on test: export mAP50 1.000 (mAP50-95 0.832), steam 0.988 (0.715), develop 0.931 (0.686).
+
+**Why a second mangosteen model instead of a retrain on all data.** The 5-class run that mixed the
+12,217 old photos with the 200 new ones was started and then stopped at epoch 3 by choice, so the old
+ripeness model and its 0.9266 test result stay valid and untouched. The two models are used together
+in Auto mode: the old one names ripe/unripe, the new one names the grade, and boxes with IoU ≥ 0.5
+are merged into one label. This is not a merge of weight files — YOLO has no operation that
+combines two trained detectors — it is two models run on one photo.
+
+Caveat for the defense: 20 test images is a small split, and the three grade classes come from one
+video source, so the 0.973 should be read as "works on this kind of footage", not as a general
+grade accuracy.
+
+### 6.7 Summary table for the paper
 
 | Model | Task | Classes | Data (test) | mAP50 | mAP50-95 | P | R | Status |
 |---|---|---|---|---|---|---|---|---|
 | Rambutan (YOLOv8n) | detect + part | 2 | 65 img / 83 boxes | **0.9024** | **0.8542** | 0.9457 | 0.8614 | ✅ |
-| Mangosteen (YOLOv8n) | detect + grade | 2 | 505 img | **0.9266** | **0.7505** | 0.9475 | 0.8615 | ✅ |
+| Mangosteen (YOLOv8n) | detect ripeness | 2 | 505 img | **0.9266** | **0.7505** | 0.9475 | 0.8615 | ✅ |
 | Avocado (YOLOv8n) | detect disease | 5 | 268 img | 0.7913 | 0.5359 | 0.7595 | 0.7381 | ✅ |
-| Fruit identity (MobileNetV2) | classify fruit | 3 | 859 crops | — | — | acc 0.994 | — | ✅ |
+| Mangosteen grade (YOLOv8n) | detect grade | 3 | 20 img / 45 boxes | **0.9730** | **0.7441** | 0.9219 | 0.9563 | ✅ |
+| Stone / hand (YOLOv8n) | ground truth | 2 | 10 img | 0.6114 | 0.4947 | 0.8616 | 0.6000 | ⚠ small split |
+| Fruit identity (MobileNetV2) | classify fruit | 5 | 885 crops | — | — | acc 0.985 | — | ✅ |
 
 For reference, the validation curves and confusion matrices for every completed run are in
 `results/<run>/`; the held-out test visualisations are in `results/<run>_test/`.
 
-### 6.6 Legacy artifacts kept on disk (not part of the reported results)
+### 6.8 Legacy artifacts kept on disk (not part of the reported results)
 
 | Artifact | What it is | Numbers | Status |
 |---|---|---|---|
@@ -519,6 +699,7 @@ The GUI and CLI suppress the retired `lychee` class, so none of it can leak into
 | PyTorch | 2.11.0+cu128 (CUDA 12.8) |
 | Ultralytics | 8.4.227 |
 | Other libraries | torchvision, Pillow 12.3.0, NumPy, Matplotlib, scikit-learn, PyYAML, tkinterdnd2 0.7.0 |
+| Packaging | PyInstaller 6.22.3, one-folder build, no code signing |
 | Working directory | `D:\Project\Machine_Learning\Machine_Learning` |
 
 `requirements.txt` pins nothing — for publication, pin exact versions, otherwise the reported numbers
@@ -555,13 +736,22 @@ python 03_train_detect.py --data prepared_avocado/detection/data.yaml --epochs 4
 # 4. Train a crop classifier (one --out per dataset)
 python 04_train_classify.py --data prepared_avocado/classification --epochs 10 --out results/avocado_cls
 
-# 5. Build + train the 3-fruit identity classifier used by the GUI
-python merge_to_fruit_id.py --src prepared_mangosteen/classification prepared_rambutan_detect/classification prepared_avocado/classification --out prepared_fruit_id --max-per-class 1500
+# 5. Build + train the 5-class identity classifier used by the GUI
+python merge_to_fruit_id.py --src prepared_mangosteen/classification prepared_rambutan_detect/classification prepared_avocado/classification prepared_other/classification --out prepared_fruit_id --max-per-class 1500
 python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/fruit_id
+
+# 5b. ground truth (stone / hand) and the mangosteen grade detector
+python 02_prepare.py --model other-detect --out prepared_other
+python 03_train_detect.py --data prepared_other/detection/data.yaml --epochs 60 --batch 4 --imgsz 512 --name other_detect
+python 02_prepare.py --fruit mangosteen_grade --no-crops --out prepared_mangosteen_grade
+python 03_train_detect.py --data prepared_mangosteen_grade/detection/data.yaml --epochs 60 --batch 4 --imgsz 512 --name mangosteen_grade_only
 
 # 6. Inference / demo
 python 05_predict.py --mode detect --image photo.jpg --weights results/rambutan_detect/weights/best.pt
 python 06_gui.py
+
+# 7. Packaged Windows build (about 7 min; writes dist/MangosteenInspector/)
+python build_app.py
 ```
 
 **Reproduction caveats to state honestly**
@@ -586,13 +776,17 @@ python 06_gui.py
 | Rambutan PR / F1 / P / R curves | `results/rambutan_detect/Box{P,R,F1,PR}_curve.png` |
 | Rambutan confusion matrices | `results/rambutan_detect/confusion_matrix{,_normalized}.png` |
 | Rambutan test predictions | `results/rambutan_detect_test/val_batch*_{labels,pred}.jpg` |
-| Mangosteen curves (partial) | `results/mangosteen_yolov8n/*` |
+| Mangosteen ripeness curves | `results/mangosteen_yolov8n/*` |
+| Mangosteen grade curves / CM / predictions | `results/mangosteen_grade_only/*`, `results/mangosteen_grade_only_test/*` |
+| Stone / hand curves / CM | `results/other_detect/*`, `results/other_detect_test/*` |
 | Avocado curves / CM / predictions | `results/avocado_detect/*`, `results/avocado_detect_test/*` |
 | Identity classifier report / CM / curves | `results/fruit_id/{test_report.txt,confusion_matrix.png,training_curves.png,history.json}` |
-| Trained weights | `results/rambutan_detect/weights/best.pt`, `results/mangosteen_yolov8n/weights/best.pt`, `results/avocado_detect/weights/best.pt`, `results/fruit_id/best.pt` |
+| Trained weights | `results/rambutan_detect/weights/best.pt`, `results/mangosteen_yolov8n/weights/best.pt`, `results/mangosteen_grade_only/weights/best.pt`, `results/avocado_detect/weights/best.pt`, `results/other_detect/weights/best.pt`, `results/fruit_id/best.pt` |
 | Retired models (do not cite as results) | `results/fruits_ripeness2/`, `results/lychee_yolov8n/`, `results/classifier/`, `results/fruit_id_legacy_lychee/` |
 | Raw logs | `train_rambutan.log`, `train_mangosteen_clean.log`, `prep_*.log`, `merge_prep.log` |
 | Demo (supplementary material) | `06_gui.py` (screenshots can be regenerated by running it) |
+| Packaged demo | `build_app.py` → `dist/MangosteenInspector/`; build report in its `check.txt` |
+| Raw logs (new) | `train_other_v2.log`, `train_fruit_id_v2.log`, `train_grade_only.log` |
 
 **Figure/table checklist:** (1) dataset table, (2) per-class composition tables, (3) label preview
 grid, (4) pipeline diagram, (5) training curves per model, (6) PR curves, (7) confusion matrices,
@@ -613,6 +807,17 @@ grid, (4) pipeline diagram, (5) training curves per model, (6) PR curves, (7) co
 - **Avocado** — "avocado" v1 by `yaiinternsproject`, Roboflow Universe
   (`universe.roboflow.com/yaiinternsproject/avocado-foo4c`), 6,890 images, exported 25 July 2025,
   **CC BY 4.0**. Classes: anthracnose, cercospora spot, healthy, stem end rot, sunblotch.
+- **Mangosteen grade** — "mangosteen" by `sate` (`universe.roboflow.com/sate/mangosteen-enucg`),
+  200 images, **CC BY 4.0**. Classes: for-export, for-develop, for-steam.
+- **Stones** — "stones" by `college-fyp` (`universe.roboflow.com/college-fyp/stones-b5ass`), 28
+  images, merged with "stone" by `arman-936uu` (`universe.roboflow.com/arman-936uu/stone-myibp`),
+  85 images, **CC BY 4.0**. Class: stone.
+- **Hand** — "hand" by `ground-detection-q5qpv`
+  (`universe.roboflow.com/ground-detection-q5qpv/hand-l1nc9`), 180 images, polygon labels,
+  **CC BY 4.0**. Class: hand.
+
+Stone, hand and the grade set were added later as ground truth; they are project additions on top of
+the three fruit datasets, not newly collected data.
 
 CC BY requires attribution even after re-packaging. Keep the licence statement in the data
 availability section. No human-subject data and no personal images — say so explicitly.
@@ -621,13 +826,13 @@ availability section. No human-subject data and no personal images — say so ex
 
 ## 11. Limitations and threats to validity (write these before the panel finds them)
 
-1. **The identity router has a domain gap on real-world photos.** Its 99.4 % test accuracy is on
-   dataset crops. On three real photos (hand-held cut fruit, fruits on a wooden table, fruits on
-   wood) it classified two of three correctly: the hand-held cut fruit was read as rambutan
-   (97.8 %) and the table shot as avocado (92.5 %), while 45/45 random dataset crops were right.
-   Multi-crop averaging did not fix this (2/3, and it cost one dataset crop). Auto mode is therefore
-   reliable on dataset-style images but can hand a real photo to the wrong detector; the explicit
-   modes avoid it. The fix is real-world training photos, not more epochs.
+1. **The identity router has a domain gap between crops and whole photos.** Its 98.5 % test
+   accuracy is on dataset crops. Fed a full photo of a pile, the same weights scored mangosteen
+   0.00 and answered hand or avocado. Two partial fixes are in place and measured: the 5-class set
+   now includes stone and hand, and `identify()` reads nine overlapping windows plus the whole
+   photo instead of only the whole photo (6/6 mangosteen, 4/4 stone, 4/4 hand photos correct).
+   Still open: a photo taken in a new setting (shop table, different lighting) can be routed wrong,
+   and there is no "unknown fruit" class. The real fix is training photos from the target setting.
 2. **Small test splits.** Rambutan 65 images / 83 boxes; avocado 268 images with **zero**
    `stem-end-rot` examples. Wide confidence intervals, no bootstrap CI reported.
 3. **Single seed, single run.** No variance across seeds, no significance tests — the most likely
@@ -651,37 +856,43 @@ availability section. No human-subject data and no personal images — say so ex
     current fruit set and still contains a retired lychee class, which the GUI and CLI suppress from
     all output. The GUI no longer routes mangosteen to it (Auto uses the dedicated mangosteen weights),
     but `05_predict.py` still defaults to it for `--mode detect`. The identity classifier has been
-    retrained on the current 3-fruit set.
+    retrained on the current 5-class set (three fruits + stone + hand).
 12. **No deployment/edge benchmark.** No ONNX/TensorRT export, no phone FPS, no latency budget for a
-    packing line; stated inference times are GPU-only.
-13. **Identity router is only as good as the fruit set.** The Auto path knows exactly the three
-    trained fruits. An unknown fruit photo will be forced into one of those classes and then handed
-    to that detector; the GUI reports low confidence but does not implement an "unknown" class.
-14. **Desktop demo scope.** Single images only (no video, batch or camera stream), no installer or
-    signed executable, no latency measurement. Drag-and-drop depends on the optional `tkinterdnd2`
-    package (file dialog and clipboard still work without it), and clipboard reading uses Pillow's
-    Windows `ImageGrab`. A real Explorer drag was exercised only via simulated TkDND drop events in
-    testing, not with a physical mouse.
+    packing line. The packaged build ships the CUDA torch of the training machine (about 5 GB) and
+    there is no measurement of its start-up time or per-photo time on a machine without a GPU.
+13. **Identity router is only as good as the fruit set.** The Auto path knows three fruits, stone and
+    hand. An unknown fruit photo will be forced into one of those classes and then handed to that
+    detector; the GUI reports low confidence but does not implement an "unknown" class.
+14. **Desktop demo scope.** Single images only (no video, batch or camera stream). There is a portable
+    folder (`dist/MangosteenInspector/`, ~5 GB) but no installer and no code signing, so Windows shows
+    the usual "unknown publisher" prompt; the packaged `.exe` was verified by its own `--check` report
+    (all six models load, one inference runs) and its window was not opened in the build. Drag-and-drop
+    depends on the optional `tkinterdnd2` package (file dialog and clipboard still work without it),
+    and clipboard reading uses Pillow's Windows `ImageGrab`. A real Explorer drag was exercised only via
+    simulated TkDND drop events in testing, not with a physical mouse.
 
 ---
 
 ## 12. Verification notes
 
-Checked against files on disk (10 December 2026).
+Checked against files on disk (13 December 2026).
 
 | Claim | Evidence on disk | Verdict |
 |---|---|---|
 | Rambutan detector | `results/rambutan_detect/test_metrics.json`: P 0.9457, R 0.8614, mAP50 0.9024, mAP50-95 0.8542; `results.csv` last epoch 40 | Safe to report |
 | Avocado detector | `results/avocado_detect/test_metrics.json`: P 0.7595, R 0.7381, mAP50 0.7913, mAP50-95 0.5359; `results.csv` last epoch 40 | Safe to report |
-| Identity classifier | `results/fruit_id/test_report.txt`: accuracy 0.994, classes avocado/mangosteen/rambutan, 859 test crops; current `best.pt` loads with those classes | Safe to report |
+| Identity classifier | `results/fruit_id/test_report.txt`: accuracy 0.985, 5 classes avocado/mangosteen/rambutan/hand/stone, 885 test crops; current `best.pt` loads with those classes | Safe to report |
+| Mangosteen grade detector | `results/mangosteen_grade_only/test_metrics.json`: P 0.9219, R 0.9563, mAP50 0.9730, mAP50-95 0.7441; `results.csv` last epoch 60; `prepared_mangosteen_grade/summary.json` shows 140/40/20 from `Mangosteen1` only | Safe to report, with the 20-image test caveat |
+| Stone / hand detector | `results/other_detect/test_metrics.json`: P 0.8616, R 0.6000, mAP50 0.6114, mAP50-95 0.4947; `prepared_other/summary.json` test = 4 stone + 6 hand images | Report as ground truth only |
+| Packaged app | `dist/MangosteenInspector/check.txt` written by `MangosteenInspector.exe --check`: six models ok, one inference ok, `frozen=True` | Bundle works; window not opened |
 | Mangosteen detector | `results/mangosteen_yolov8n/test_metrics.json`: P 0.9475, R 0.8615, mAP50 0.9266, mAP50-95 0.7505; `results.csv` last epoch 40 | Safe to report |
-| Dataset totals 19,754 images / 29,444 boxes | matches `results/audit.csv` and disk counts | No change |
+| Dataset totals 20,247 images / 30,421 boxes | `results/audit.csv` for the three fruit sets; `Mangosteen1` 200 images / 527 boxes, stones 113 / 270 and hand 180 / 180 from their folders | No change |
 | Avocado `stem-end-rot` | 21 boxes, train only; 0 in valid/test | State as insufficient data |
 | `prepared*/summary.json` crop counts | match the prepared folders (`prepared_avocado` 10,290, `prepared_mangosteen` 18,174, `prepared_rambutan_detect` 911) | No change |
 | Identity set counts | `prepared_fruit_id/summary.json`: train 1,500/1,500/753; val 400/400/75; test 376/400/83 | No change |
 | GUI opens and analyses | `python -m py_compile 06_gui.py`; window instantiated at 1280×820 and 1080×680; real analysis on mangosteen/rambutan/avocado test images returned the expected fruit and boxes | Works in this environment |
 | GUI input paths | Simulated TkDND drop (braced path), clipboard image, clipboard file list, empty clipboard, and Ctrl+V all behaved as designed; a path-less pasted image produced 2 avocado boxes | Works; real mouse drag not tested |
-| GUI layout at minimum size | Screenshot at 1080×680 shows all rail controls and the 4-row model list without clipping | Fits |
+| GUI layout at minimum size | Screenshot at 1080×680 shows all rail controls without clipping; the model rail now lists 5 rows (ripeness, grade, rambutan, avocado, identity) | Fits |
 
 ---
 
@@ -706,8 +917,10 @@ Resources. On a 6 GB GPU the larger datasets need batch 4–8 at 512 px, and the
 paused at epoch 26 when GPU time was needed for the avocado run. It was later resumed with
 `--resume` from `weights/last.pt`, which restores the saved schedule (40 epochs, batch 4, imgsz 512)
 and continued the remaining 14 epochs; the final test pass ran with the same prepared data file.
-All four models are now complete. The interruption is a scheduling fact, not a modelling result, and
-no partial-run numbers are quoted anywhere in this document.
+All six reported models are now complete. The interruption is a scheduling fact, not a modelling
+result, and no partial-run numbers are quoted anywhere in this document. One further run — a 5-class
+mangosteen model on all old and new data — was started and then abandoned at epoch 3 on purpose, so
+its folder was deleted and it contributes nothing to these results.
 
 **Q4. Could your reported metrics be inflated by leakage?**
 That is what the split design addresses. Splits are grouped by scene/copy key, and no augmented image
@@ -750,11 +963,13 @@ Yes — this is a measured limitation, not a hypothetical. With the old identity
 avocado class), avocado photos were routed to the mangosteen detector 27/30 times, which is why the
 model was retrained. Thresholding the avocado detector instead was ruled out: a 30-image check put
 its top-box confidence at median 0.757 on mangosteen negatives versus 0.772 on real avocado
-(negatives reached 0.831). The 3-class model reaches 99.4 % on held-out dataset crops, but on three
-real-world photos it still misrouted two (hand-held cut fruit → rambutan 97.8 %, table of fruits →
-avocado 92.5 %). So cross-fruit labels are unusual on dataset-style images and possible on real
-photos; the explicit modes bypass the router entirely. The durable fix is training on real-world
-photos (§11.1), not more epochs on the existing crops. The unknown-fruit case is Q7.
+(negatives reached 0.831). The current 5-class model reaches 98.5 % on held-out dataset crops
+(avocado F1 0.983), and the windowed read in `identify()` keeps whole photos usable: 6/6 mangosteen,
+4/4 stone and 4/4 hand photos now name correctly, where the whole-photo read scored mangosteen at
+0.00. So cross-fruit labels are rare on dataset-style photos and are the known risk in a new
+setting; the explicit modes bypass the router entirely, and stone/hand are now their own classes so
+they are no longer forced into a fruit. The durable fix is training on photos from the target
+setting (§11.1). The unknown-fruit case is Q7.
 
 **Q12. Why a desktop app rather than a web app?**
 The demo is for a local, offline setting: no server, no accounts, no upload, and the weights already
@@ -768,15 +983,16 @@ artifact, not a deployment benchmark.
 
 ## 14. Suggested manuscript structure (mapped to evidence)
 
-1. **Abstract** — problem; pipeline; three fruits; mangosteen mAP50 0.927, rambutan mAP50 0.902,
-   avocado mAP50 0.791, identity accuracy 0.994; composed datasets of 19,754 images / 29,444 boxes.
+1. **Abstract** — problem; pipeline; three fruits plus stone/hand ground truth; mangosteen ripeness
+   mAP50 0.927, mangosteen grade 0.973, rambutan mAP50 0.902, avocado mAP50 0.791, stone/hand 0.611
+   (small split), identity accuracy 0.985; composed datasets of 20,247 images / 30,421 boxes.
 2. **Introduction** — post-harvest grading economics; why bespoke per-fruit models do not scale.
 3. **Related work** — YOLO in agriculture; transfer learning for ripeness and disease; multi-class
    detection; dataset leakage in agricultural vision.
 4. **Materials and methods** — §4 datasets, §5.1 leakage control, §5.2 detection training, §5.3
    classification/identity training, §5.4 metrics.
-5. **Results** — §6.1 rambutan, §6.2 mangosteen, §6.3 avocado, §6.4 identity; include the
-   val→test gaps and the small-split caveat.
+5. **Results** — §6.1 rambutan, §6.2 mangosteen ripeness, §6.3 avocado, §6.4 identity, §6.5
+   stone/hand, §6.6 mangosteen grade; include the val→test gaps and the small-split caveats.
 6. **Discussion** — rare-class behaviour; validation-vs-test spread on small splits; identity routing
    and unknown fruit; memory constraints; dataset bias.
 7. **Limitations** — §11, in the paper's own voice.
@@ -797,8 +1013,9 @@ artifact, not a deployment benchmark.
    identity router, which currently misroutes two of three real photos (§11.1).
 5. **Pin dependency versions** and archive code + weights with a DOI (Zenodo).
 6. **Finalise the CC BY attribution text** for all three datasets.
-7. **Test the desktop demo on a clean Windows machine**, including a physical Explorer drag, and add
-   an "unknown fruit" outcome or packaging step if it is to be shipped.
+7. **Test the packaged app on a clean Windows machine** (no Python, no GPU), open its window yourself,
+   try a physical Explorer drag, and add an "unknown fruit" outcome. Packaging itself is done
+   (`build_app.py`).
 
 ---
 
@@ -814,15 +1031,25 @@ artifact, not a deployment benchmark.
 | Prepared set | output of `02_prepare.py`: YOLO detection folders + crop classification folders |
 | Test pass | the single final evaluation of `best.pt` on the untouched test split |
 | AMP | automatic mixed precision (FP16), auto-disabled when VRAM is tight |
+| Epoch | one complete pass over the whole training split (§5.5) |
+| Iteration / step | one batch through the network and one optimiser update |
+| Batch size | images processed together in one iteration |
+| Loss | error number the model minimises; here box + class + dfl |
+| Early stopping / patience | stop when validation stops improving for N epochs |
+| `best.pt` / `last.pt` | best-validation checkpoint / end-of-epoch checkpoint for `--resume` |
+| Mosaic | augmentation that joins 4 images into one training picture, off in the last 10 epochs |
 | Identity task | classifying *which fruit* is in a crop, ignoring its state |
 | Auto mode | GUI mode: identity classifier first, then only the matching fruit's detector |
 | Model readiness | whether a weight file referenced by the GUI exists on disk |
 | TkDND / `tkinterdnd2` | optional Tk plugin enabling native drag-and-drop of files into the window |
 | Clipboard paste | reading an image (or image files) from the OS clipboard via Pillow `ImageGrab` |
+| Windowed read | identity input = whole photo + 3×3 overlapping windows, best score per class |
+| Portable build | `dist/MangosteenInspector/`, a one-folder PyInstaller bundle with the weights inside |
+| Ground truth (stone/hand) | datasets used to teach the models what is *not* fruit; not a GUI mode |
 | Legacy checkpoint | a model trained for the retired lychee fruit set, kept on disk but hidden in outputs |
 
 ---
 
-*Compiled from repository contents on 10 December 2026. Source of truth for every number:
+*Compiled from repository contents on 13 December 2026. Source of truth for every number:
 `prepared*/summary.json`, `results/**/test_metrics.json`, `results/**/test_report.txt`,
 `results/**/results.csv`, `results/**/args.yaml`, `results/audit.csv` and the training logs.*
