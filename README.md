@@ -15,7 +15,7 @@ MobileNetV2 classifier, and reports standard metrics. Current status:
 | `rambutan-detect` | 2 | complete, 40 epochs | mAP50 **0.9024**, mAP50-95 0.8542 |
 | `ripeness` (mangosteen) | 2 | complete, 40 epochs | mAP50 **0.9266**, mAP50-95 0.7505 |
 | `avocado-detect` | 5 | complete, 40 epochs | mAP50 **0.7913**, mAP50-95 0.5359 |
-| `other-detect` | 2 | complete, 60 epochs | mAP50 **0.6112**, mAP50-95 0.4951 |
+| `other-detect` | 2 | complete, 60 epochs | mAP50 **0.6114**, mAP50-95 0.4947 |
 | `ripeness` (mangosteen grade) | 3 | complete, 60 epochs | mAP50 **0.9730**, mAP50-95 0.7441 |
 | fruit identity | 5 | complete, 10 epochs | 98.5% accuracy (test) |
 

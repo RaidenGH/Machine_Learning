@@ -84,7 +84,7 @@ python 03_train_detect.py --data prepared_other/detection/data.yaml --epochs 60 
 ```
 
 The stone set is `stones/` (the original 28 images) plus the 85-image `stone1/` export copied into
-`stones/`, so 113 images / 270 boxes. Trained 60/60: **mAP50 0.6112, mAP50-95 0.4951** (test;
+`stones/`, so 113 images / 270 boxes. Trained 60/60: **mAP50 0.6114, mAP50-95 0.4947** (test;
 P 0.862, R 0.600). The test split has only 4 stone images, so the stone score is noisy. On 5 new
 stone photos the detector found the stone in 4. Stone and hand are training ground truth only;
 they are not a GUI mode.
