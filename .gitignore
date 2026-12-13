@@ -4,6 +4,10 @@ rambutan/
 Rambutan Detection/
 rambutan_detect/
 avocado/
+stones/
+stone1/
+hand/
+Mangosteen1/
 250605/
 250610_table/
 250611_rain/
@@ -28,7 +32,7 @@ runs/
 
 # ---- Local test photos (dropped in for manual checks, not dataset images) ----
 *.webp
-mangosteen[0-9]*
+mangosteen[0-9]*.jpg
 rambutan[0-9]*
 avocado[0-9]*
 

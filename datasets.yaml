@@ -35,6 +35,16 @@ fruits:
     split: keep          # its train/valid/test are already leak-free
     model: ripeness
 
+  # Second mangosteen set (Mangosteen1/): 200 images graded for market, not
+  # ripeness. The key is 'mangosteen_grade' so the identity merge still reads
+  # the prefix before the first '_' and treats the crops as mangosteen.
+  mangosteen_grade:
+    root: Mangosteen1
+    layout: yolo
+    labels: {0: export, 1: develop, 2: steam}
+    split: keep
+    model: ripeness
+
   rambutan_detect:
     root: rambutan_detect
     layout: yolo
@@ -49,3 +59,20 @@ fruits:
     split: keep
     group: folder
     model: avocado-detect
+
+  # Non-fruit ground truth: a stone is not a fruit, so it gets its own detector
+  # and its own identity class. This stops a stone being called avocado or
+  # mangosteen. 'detect' keeps the class name clean: stone_detect / hand_detect.
+  stone:
+    root: stones
+    layout: yolo
+    labels: {0: detect}
+    split: keep
+    model: other-detect
+
+  hand:
+    root: hand
+    layout: yolo
+    labels: {0: detect}
+    split: keep
+    model: other-detect

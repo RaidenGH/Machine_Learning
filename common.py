@@ -129,12 +129,29 @@ def find_samples(fruit, cfg):
 
 
 def read_labels(label_path):
-    """Read a YOLO txt file -> list of (cls, xc, yc, w, h), all normalised."""
+    """Read a YOLO txt file -> list of (cls, xc, yc, w, h), all normalised.
+
+    Detection labels hold 5 numbers (class + box).  Segmentation labels hold a
+    polygon (class + 2*N points); its bounding box is used instead, so crops,
+    detection training and previews work for both label styles.
+    """
     boxes = []
     for line in Path(label_path).read_text().splitlines():
         parts = line.split()
-        if len(parts) >= 5:
-            boxes.append((int(float(parts[0])), *map(float, parts[1:5])))
+        if len(parts) < 5:
+            continue
+        cls = int(float(parts[0]))
+        vals = [float(v) for v in parts[1:]]
+        if len(vals) == 4:
+            xc, yc, w, h = vals
+        elif len(vals) >= 6:
+            xs, ys = vals[0::2], vals[1::2]
+            x1, x2, y1, y2 = min(xs), max(xs), min(ys), max(ys)
+            xc, yc, w, h = (x1 + x2) / 2, (y1 + y2) / 2, x2 - x1, y2 - y1
+        else:
+            continue
+        if w > 0 and h > 0:
+            boxes.append((cls, xc, yc, w, h))
     return boxes
 
 

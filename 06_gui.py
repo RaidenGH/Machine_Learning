@@ -40,7 +40,9 @@ ROOT = Path(__file__).resolve().parent
 MULTI = "results/fruits_ripeness2/weights/best.pt"      # legacy 5-class fallback only
 RAMBUTAN = "results/rambutan_detect/weights/best.pt"    # rambutan / rambutan-peel
 MANGOSTEEN = "results/mangosteen_yolov8n/weights/best.pt"
+MANGOSTEEN_GRADE = "results/mangosteen_grade_only/weights/best.pt"  # export/develop/steam
 AVOCADO = "results/avocado_detect/weights/best.pt"      # appears once trained
+OTHER = "results/other_detect/weights/best.pt"          # stone / hand (not fruit)
 IDENTITY = "results/fruit_id/best.pt"
 
 # The older checkpoints on disk were trained before the project moved to
@@ -79,6 +81,8 @@ COLORS = {
     "mangosteen": (186, 148, 255),
     "rambutan": (74, 222, 163),
     "avocado": (165, 214, 106),
+    "stone": (170, 175, 190),
+    "hand": (255, 176, 120),
 }
 FALLBACK_COLOR = (150, 155, 170)
 
@@ -114,13 +118,37 @@ def get_identity():
     return _identity
 
 
-def identify(img: Image.Image):
-    """Which fruit is in this photo? -> (fruit or None, probability, {fruit: probability})."""
-    model, classes = get_identity()
+def _softmax(img: Image.Image, model) -> list:
     tf = transforms.Compose([transforms.Resize((224, 224)), transforms.ToTensor(),
                              transforms.Normalize(MEAN, STD)])
     with torch.no_grad():
-        probs = torch.softmax(model(tf(img.convert("RGB")).unsqueeze(0)), 1)[0].tolist()
+        return torch.softmax(model(tf(img.convert("RGB")).unsqueeze(0)), 1)[0].tolist()
+
+
+def _windows(img: Image.Image, n: int = 3, frac: float = 0.5):
+    """The whole photo plus n x n overlapping windows."""
+    yield img
+    w, h = img.size
+    tw, th = max(1, int(w * frac)), max(1, int(h * frac))
+    xs = [int(i * (w - tw) / (n - 1)) for i in range(n)]
+    ys = [int(i * (h - th) / (n - 1)) for i in range(n)]
+    for y in ys:
+        for x in xs:
+            yield img.crop((x, y, x + tw, y + th))
+
+
+def identify(img: Image.Image):
+    """Which fruit is in this photo? -> (fruit or None, probability, {fruit: probability}).
+
+    The classifier was trained on tight single-fruit crops, so a whole photo of
+    a pile scores badly.  Read the photo and its windows, and keep the best
+    score per fruit: one window that holds a fruit gives a clean answer.
+    """
+    model, classes = get_identity()
+    probs = [0.0] * len(classes)
+    for window in _windows(img.convert("RGB")):
+        for i, p in enumerate(_softmax(window, model)):
+            probs[i] = max(probs[i], p)
 
     shown = {c: p for c, p in zip(classes, probs) if c.lower() not in HIDDEN}
     if not shown:                                   # nothing left to name
@@ -165,6 +193,34 @@ def run_detector(source, weight: str, conf: float):
     return found
 
 
+def _iou(a, b) -> float:
+    """Overlap of two boxes, 0..1."""
+    ix = max(0.0, min(a[2], b[2]) - max(a[0], b[0]))
+    iy = max(0.0, min(a[3], b[3]) - max(a[1], b[1]))
+    inter = ix * iy
+    if inter <= 0:
+        return 0.0
+    area_a = (a[2] - a[0]) * (a[3] - a[1])
+    area_b = (b[2] - b[0]) * (b[3] - b[1])
+    return inter / max(1e-9, area_a + area_b - inter)
+
+
+def merge_detections(base, extra):
+    """One label per fruit: boxes on the same fruit share it."""
+    out = list(base)
+    for det in extra:
+        hit = next((i for i, cur in enumerate(out) if _iou(cur[:4], det[:4]) >= 0.5), None)
+        if hit is None:
+            out.append(det)
+            continue
+        cur = out[hit]
+        states = [s for s in (cur[6], det[6]) if s]
+        out[hit] = (cur[0], cur[1], cur[2], cur[3], max(cur[4], det[4]), cur[5],
+                    ", ".join(dict.fromkeys(states)))
+    out.sort(key=lambda f: -f[4])
+    return out
+
+
 def analyze_photo(image_path: Path, img: Image.Image, choice: str | None, conf: float):
     """Run the right models for the selected mode.
 
@@ -180,11 +236,16 @@ def analyze_photo(image_path: Path, img: Image.Image, choice: str | None, conf: 
     # Each fruit has its own detector, including mangosteen. MULTI is kept only as
     # a fallback for a fruit the identity model names without dedicated weights.
     weight = {"mangosteen": MANGOSTEEN, "rambutan": RAMBUTAN,
-              "avocado": AVOCADO}.get(fruit, MULTI)
+              "avocado": AVOCADO, "stone": OTHER, "hand": OTHER}.get(fruit, MULTI)
     if not (ROOT / weight).exists():
         # Fruit was recognised but its detector has not been trained yet.
         return [], fruit, prob, probs
-    return run_detector(image_path or img, weight, conf), fruit, prob, probs
+    found = run_detector(image_path or img, weight, conf)
+    if fruit == "mangosteen" and (ROOT / MANGOSTEEN_GRADE).exists():
+        # Two mangosteen models: the old one names ripe/unripe, the new one
+        # names the grade. Both boxes go on the same fruit.
+        found = merge_detections(found, run_detector(image_path or img, MANGOSTEEN_GRADE, conf))
+    return found, fruit, prob, probs
 
 
 def load_font(size: int):
@@ -312,10 +373,10 @@ def apply_theme(root: tk.Tk) -> None:
 class FruitInspector:
     def __init__(self, root: tk.Tk):
         self.root = root
-        # Avocado only counts once its detector has been trained.
+        # Stone and hand are training ground truth only, not fruit choices.
         self.fruits = ["Mangosteen", "Rambutan"]
         if (ROOT / AVOCADO).exists():
-            self.fruits.append("Avocado")
+            self.fruits.insert(2, "Avocado")
         root.title("Fruit Inspector — " + " / ".join(f.lower() for f in self.fruits))
         root.geometry("1280x820")
         root.minsize(1080, 680)
@@ -421,8 +482,10 @@ class FruitInspector:
 
         ttk.Separator(rail, orient="horizontal", style="Line.TSeparator").pack(fill="x", pady=10)
         ttk.Label(rail, text="MODELS", style="Section.TLabel").pack(anchor="w")
-        for name, weight in (("Mangosteen ripeness", MANGOSTEEN), ("Rambutan", RAMBUTAN),
-                             ("Avocado disease", AVOCADO), ("Fruit identity", IDENTITY)):
+        for name, weight in (("Mangosteen ripeness", MANGOSTEEN),
+                             ("Mangosteen grade", MANGOSTEEN_GRADE), ("Rambutan", RAMBUTAN),
+                             ("Avocado disease", AVOCADO),
+                             ("Fruit identity", IDENTITY)):
             ready = (ROOT / weight).exists()
             row = ttk.Frame(rail, style="Panel.TFrame")
             row.pack(fill="x", pady=(6, 0))
@@ -654,7 +717,7 @@ class FruitInspector:
 
         chunks: list = []
         if guess is not None:
-            chunks += [("Fruit recognised\n", "headline"),
+            chunks += [("System recognised\n", "headline"),
                        ("• ", "muted"), (guess.capitalize(), guess.title()),
                        (f"   {guess_p * 100:.1f}% sure\n", "muted")]
             others = sorted(probs.items(), key=lambda kv: -kv[1])[1:]

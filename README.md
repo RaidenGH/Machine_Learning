@@ -15,15 +15,19 @@ MobileNetV2 classifier, and reports standard metrics. Current status:
 | `rambutan-detect` | 2 | complete, 40 epochs | mAP50 **0.9024**, mAP50-95 0.8542 |
 | `ripeness` (mangosteen) | 2 | complete, 40 epochs | mAP50 **0.9266**, mAP50-95 0.7505 |
 | `avocado-detect` | 5 | complete, 40 epochs | mAP50 **0.7913**, mAP50-95 0.5359 |
-| fruit identity | 3 | complete, 10 epochs | 99.4% accuracy (test) |
+| `other-detect` | 2 | complete, 60 epochs | mAP50 **0.6112**, mAP50-95 0.4951 |
+| `ripeness` (mangosteen grade) | 3 | complete, 60 epochs | mAP50 **0.9730**, mAP50-95 0.7441 |
+| fruit identity | 5 | complete, 10 epochs | 98.5% accuracy (test) |
 
-One pipeline, three fruits:
+One pipeline, five classes:
 
 | model | classes | fruit |
 |---|---|---|
 | `ripeness` | 2 | mangosteen unripe / ripe |
+| `ripeness` | 3 | mangosteen grade: export / develop / steam (new `Mangosteen1` photos only) |
 | `rambutan-detect` | 2 | rambutan / rambutan-peel |
 | `avocado-detect` | 5 | anthracnose / cercospora-spot / healthy / stem-end-rot / sunblotch |
+| `other-detect` | 2 | stone / hand (training ground truth, not a GUI mode) |
 
 Every dataset is declared in **`datasets.yaml`**; nothing is hardcoded to one
 fruit and the class list is generated from the config.
@@ -34,6 +38,10 @@ mangosteen/{train,valid,test}/{images,labels}  # 12,217 images, 2 ripeness class
 rambutan_detect/{train,valid,test}/{images,labels}  # 647 images, 2 classes (rambutan / rambutan-peel)
 Rambutan Detection/{train}/images              # 627-image Roboflow export (source for the merge)
 avocado/{train,valid,test}/{images,labels}     # 6,890 images, 5 disease classes
+stones/{train,valid,test}/{images,labels}      # 113 images, 270 stone boxes
+stone1/{train,valid}/{images,labels}          # 85-image Roboflow stone set (merged into stones/)
+hand/{train,valid,test}/{images,labels}       # 180 images, 1 hand each (polygons)
+Mangosteen1/{train,valid,test}/{images,labels}  # 200 images, 3 grade classes (export/develop/steam)
 ```
 Image and label files share a name (`mangosteen_00042_01.jpg` +
 `mangosteen_00042_01.txt`); the trailing number is the copy index, so all
@@ -50,9 +58,11 @@ python 01_audit.py --preview            # counts + preview_<fruit>_id<id>.jpg
 python 02_prepare.py --model ripeness --fruit mangosteen --out prepared_mangosteen
 python 02_prepare.py --model rambutan-detect --out prepared_rambutan_detect
 python 02_prepare.py --model avocado-detect --out prepared_avocado
+python 02_prepare.py --model other-detect --out prepared_other
 
 python 03_train_detect.py --data prepared_rambutan_detect/detection/data.yaml --epochs 40 --name rambutan_detect
 python 03_train_detect.py --data prepared_avocado/detection/data.yaml --epochs 40 --batch 8 --imgsz 512 --name avocado_detect
+python 03_train_detect.py --data prepared_other/detection/data.yaml --epochs 60 --batch 8 --imgsz 640 --name other_detect
 python 04_train_classify.py --data prepared_avocado/classification --epochs 10 --out results/avocado_cls
 
 python 05_predict.py --mode classify --image crop.jpg
@@ -66,7 +76,8 @@ For a fruit-identity classifier (which fruit is in the photo), merge the prepare
 crop folders first:
 ```
 python merge_to_fruit_id.py --src prepared_mangosteen/classification prepared_rambutan_detect/classification \
-  prepared_avocado/classification --out prepared_fruit_id --max-per-class 1500
+  prepared_avocado/classification prepared_other/classification \
+  --out prepared_fruit_id --max-per-class 1500
 python 04_train_classify.py --data prepared_fruit_id --epochs 10 --out results/fruit_id
 ```
 Older checkpoints trained before the fruit set changed (the multi-fruit detector
@@ -82,6 +93,15 @@ press Ctrl+V to use the clipboard). Pick a mode (Auto, Mangosteen ripeness,
 Rambutan only, Avocado disease) and a confidence threshold. In
 Auto mode the identity classifier decides which fruit is in the photo, then only
 the matching detector runs, so one fruit model never labels another fruit.
+The classifier reads the photo plus nine overlapping windows and keeps the best
+score per fruit, because it was trained on tight fruit crops and a whole photo
+of a pile confuses it.
+
+Mangosteen has two detectors: the old 2-class model names ripe/unripe and the
+new 3-class model (`results/mangosteen_grade_only`) names the grade. Auto mode
+runs both and puts the two labels on one box, e.g. "Ripe, Grade Export
+Mangosteen 90%". Two trained YOLO models cannot be merged into one file, so they
+stay separate and run together.
 
 **Weight initialisation.** Detection starts from the COCO-pretrained
 `yolov8n.pt` (fast convergence). Add `--model yolov8n.yaml` to
